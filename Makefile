@@ -2,17 +2,19 @@
 
 APP      := build/Portgas.app
 CONFIG   := release
+# One binary for Apple Silicon and Intel Macs.
+ARCHS    := --arch arm64 --arch x86_64
 # Command Line Tools ship the swift-testing macros outside the default plugin path.
 TESTING_PLUGINS := $(shell xcode-select -p)/usr/lib/swift/host/plugins/testing
 TEST_FLAGS := $(if $(wildcard $(TESTING_PLUGINS)),-Xswiftc -plugin-path -Xswiftc $(TESTING_PLUGINS),)
 
-.PHONY: app test install run clean
+.PHONY: app test install run dmg clean
 
 app:
-	swift build -c $(CONFIG) --product Portgas
+	swift build -c $(CONFIG) $(ARCHS) --product Portgas
 	rm -rf $(APP)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
-	cp "$$(swift build -c $(CONFIG) --show-bin-path)/Portgas" $(APP)/Contents/MacOS/Portgas
+	cp "$$(swift build -c $(CONFIG) $(ARCHS) --show-bin-path)/Portgas" $(APP)/Contents/MacOS/Portgas
 	cp Resources/Info.plist $(APP)/Contents/Info.plist
 	cp Resources/AppIcon.icns $(APP)/Contents/Resources/AppIcon.icns
 	# Ad-hoc signature: Xcode's "Sign to Run Locally". No notarization.
@@ -29,6 +31,19 @@ install: app
 
 run: app
 	open $(APP)
+
+# Portgas.dmg: the app, an Applications link and the flame background (see dmg/settings.py).
+# dmgbuild is installed into build/ the first time, so nothing global changes.
+DMG     := build/Portgas.dmg
+DMGENV  := build/dmgenv
+
+dmg: app
+	test -x $(DMGENV)/bin/dmgbuild || (python3 -m venv $(DMGENV) && $(DMGENV)/bin/pip install --quiet dmgbuild)
+	swift dmg/render-background.swift dmg/background-source.png dmg/arrow.png build/dmg
+	tiffutil -cathidpicheck build/dmg/background.png build/dmg/background@2x.png -out build/dmg/background.tiff
+	rm -f $(DMG)
+	$(DMGENV)/bin/dmgbuild -s dmg/settings.py "Portgas" $(DMG)
+	@echo "Built $(DMG)"
 
 clean:
 	rm -rf .build build

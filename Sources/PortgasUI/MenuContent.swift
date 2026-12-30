@@ -276,8 +276,8 @@ struct HiddenRow: View {
 private struct EmptyState: View {
     var body: some View {
         VStack(spacing: 6) {
-            FruitOutline()
-                .stroke(.tertiary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            FruitSilhouette()
+                .fill(.tertiary)
                 .frame(width: 24, height: 24)
                 .padding(.bottom, 2)
             Text("No Servers Running")

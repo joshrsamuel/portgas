@@ -184,12 +184,10 @@ enum AppIcons {
     }
 }
 
-/// The menu bar fruit, as a SwiftUI shape to stroke (for the empty state).
-struct FruitOutline: Shape {
+/// The menu bar fruit, as a SwiftUI shape to fill (for the empty state).
+struct FruitSilhouette: Shape {
     func path(in rect: CGRect) -> Path {
-        var path = Path(FruitShape.body(in: rect))
-        path.addPath(Path(FruitShape.stem(in: rect)))
-        return path
+        Path(FruitShape.glyph(in: rect))
     }
 }
 

@@ -27,7 +27,7 @@ public final class StatusController: NSObject {
         }
         panel.onEscape = { [weak self] in self?.close() }
         panel.onClickOutside = { [weak self] in self?.close() }
-        panel.onContentResize = { [weak self] in self?.fitToContent(animated: true) }
+        panel.onContentResize = { [weak self] in self?.fitToContent(animated: !Motion.isInstant) }
         model.dismissPanel = { [weak self] in self?.close() }
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(spaceChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
@@ -72,9 +72,9 @@ public final class StatusController: NSObject {
     func open() {
         model.panelWillOpen()
         fitToContent(animated: false)
-        panel.alphaValue = 0
+        // Opens at once, like a menu: it's opened many times a day. Only closing fades.
+        panel.alphaValue = 1
         panel.makeKeyAndOrderFront(nil)
-        animate(duration: 0.12) { self.panel.animator().alphaValue = 1 }
         // Keep the item looking pressed while its panel is open, like a menu.
         DispatchQueue.main.async { self.item.button?.highlight(true) }
 

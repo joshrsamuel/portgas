@@ -24,6 +24,10 @@ final class AppModel {
     private(set) var launchAtLogin = LaunchAtLogin.isEnabled
     /// Keyed by port so the state follows a server that a wrapper respawns.
     private(set) var stopStates: [UInt16: StopState] = [:]
+    /// The header's Stop All is waiting for its second click.
+    private(set) var confirmingStopAll = false
+    /// Which Stop All confirmation is current, so an old timeout never cancels a newer one.
+    private var stopAllRequest = 0
     var renamingID: PortItem.ID?
     var showHidden = false
     /// One highlight shared by the pointer and the arrow keys, like a menu.
@@ -139,6 +143,7 @@ final class AppModel {
         for (port, state) in stopStates where state == .confirm && !ports.contains(port) {
             stopStates[port] = nil
         }
+        if confirmingStopAll && visibleItems.isEmpty { withMotion { confirmingStopAll = false } }
         launchAtLogin = LaunchAtLogin.isEnabled
     }
 
@@ -216,13 +221,44 @@ final class AppModel {
             withMotion { stopStates[port] = .confirm }
             Task {
                 try? await Task.sleep(for: .seconds(4))
-                if stopStates[port] == .confirm { withMotion { stopStates[port] = nil } }
+                if stopStates[port] == .confirm { withMotion(quick: true) { stopStates[port] = nil } }
             }
         case nil, .confirm?:
             withMotion { stopStates[port] = .stopping }
             Task { await performStop(item) }
         default:
             break
+        }
+    }
+
+    /// Every visible server is already stopping, so Stop All has nothing left to do.
+    var isStoppingAll: Bool {
+        !visibleItems.isEmpty && visibleItems.allSatisfy { stopStates[$0.port] == .stopping }
+    }
+
+    /// The first click asks, the second stops every visible server at once, apps and Docker included,
+    /// since that click was the confirmation. Hidden ones are never touched.
+    func stopAll() {
+        guard confirmingStopAll else {
+            stopAllRequest += 1
+            let request = stopAllRequest
+            withMotion { confirmingStopAll = true }
+            Task {
+                try? await Task.sleep(for: .seconds(4))
+                if confirmingStopAll && stopAllRequest == request { withMotion(quick: true) { confirmingStopAll = false } }
+            }
+            return
+        }
+        withMotion { confirmingStopAll = false }
+        var ports: Set<UInt16> = []
+        for item in visibleItems where ports.insert(item.port).inserted {
+            switch stopStates[item.port] {
+            case nil, .confirm?:
+                withMotion { stopStates[item.port] = .stopping }
+                Task { await performStop(item) }
+            default:
+                break
+            }
         }
     }
 
@@ -264,13 +300,36 @@ final class AppModel {
 /// The panel window follows the same spring when it resizes, so the two never drift apart.
 enum Motion {
     static let duration: Double = 0.28
+
+    /// A strong ease-out, for the short fades and slides: it lands almost at once, then settles.
+    static func easeOut(_ duration: Double) -> Animation {
+        .timingCurve(0.23, 1, 0.32, 1, duration: duration)
+    }
+
+    /// Keyboard actions repeat, so nothing they change animates: not the panel, not the window behind it.
+    /// The window resizes a moment after the content does, so the instant state outlives the key press briefly.
+    @MainActor private static var instantUntil: CFTimeInterval = 0
+    @MainActor static var isInstant: Bool { CACurrentMediaTime() < instantUntil }
+
+    /// Runs a keyboard action with every animation off. Returns whether the key was handled;
+    /// an ignored key leaves the next animation alone.
+    @MainActor static func instantly(_ body: () -> Bool) -> Bool {
+        let previous = instantUntil
+        instantUntil = CACurrentMediaTime() + 0.2
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        let handled = withTransaction(transaction, body)
+        if !handled { instantUntil = previous }
+        return handled
+    }
 }
 
-/// With Reduce Motion on, changes still happen, just without movement.
+/// With Reduce Motion on, or during a keyboard action, changes still happen, just without movement.
+/// `quick` is for the app answering on its own (a confirmation timing out): short, not the full spring.
 @MainActor
-func withMotion(_ animated: Bool = true, _ body: () -> Void) {
-    if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-        withAnimation(.smooth(duration: Motion.duration), body)
+func withMotion(_ animated: Bool = true, quick: Bool = false, _ body: () -> Void) {
+    if animated && !Motion.isInstant && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        withAnimation(quick ? Motion.easeOut(0.15) : .smooth(duration: Motion.duration), body)
     } else {
         body()
     }

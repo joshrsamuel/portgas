@@ -8,8 +8,8 @@ enum Metrics {
     static let width: CGFloat = 340
     static let iconSize: CGFloat = 26
     static let smallIconSize: CGFloat = 22
-    /// Ports sit in a fixed column so they line up like a table.
-    static let portColumn: CGFloat = 54
+    /// A hovered row's controls at its right edge: Options and Stop, with the gap between them.
+    static let rowControls: CGFloat = 72
     /// Row highlight to row content. Headers and separators use it too, so text shares one left edge.
     static let rowPadding: CGFloat = 10
 
@@ -93,7 +93,7 @@ struct MenuRow<Label: View>: View {
 
 // MARK: - Icons
 
-/// An app's own icon, or a round badge with a symbol for servers, like Bluetooth's device list.
+/// An app's own icon, or for a server with no app, a lit disc with a symbol (see `ServerIcon`).
 struct ItemIcon: View {
     let item: PortItem
     var size: CGFloat = Metrics.iconSize
@@ -109,33 +109,14 @@ struct ItemIcon: View {
                     .frame(width: size, height: size)
                     .saturation(muted ? 0 : 1)
             } else {
-                Circle()
-                    .fill(muted ? Color.gray.gradient : ItemIcon.color(for: item.identity).gradient)
-                    .frame(width: size, height: size)
-                    .overlay {
-                        Image(systemName: ItemIcon.symbol(for: item))
-                            .font(.system(size: size * 0.42, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
+                ServerIcon(identity: item.identity, symbol: ItemIcon.symbol(for: item), size: size)
+                    .saturation(muted ? 0 : 1)
             }
         }
         .opacity(muted ? 0.75 : 1)
         // Smaller icons still sit in the shared icon column, so every name starts at the same x.
         .frame(width: Metrics.iconSize)
         .accessibilityHidden(true)
-    }
-
-    /// Each project keeps its own color, wherever it runs. Hashed with FNV-1a, which (unlike
-    /// Swift's `hashValue`) gives the same answer every launch.
-    static func color(for identity: String) -> Color {
-        // No red or pink: on a server, those read as errors.
-        let palette: [Color] = [.blue, .indigo, .purple, .teal, .cyan, .mint, .green, .orange]
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in identity.utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0000_0100_0000_01b3
-        }
-        return palette[Int(hash % UInt64(palette.count))]
     }
 
     static let databases: Set<String> = [
@@ -194,60 +175,102 @@ struct FruitSilhouette: Shape {
 // MARK: - Controls
 
 /// Port Menu-style capsule button: quiet until hovered, a quick squeeze when pressed.
+/// `prominent` is the solid red second click of a two-click Stop, in the same capsule as every other button.
 struct CapsuleButton: View {
     let title: String
     var destructive = false
+    var prominent = false
     let action: () -> Void
     @ViewState private var hovering = false
 
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 11, weight: prominent ? .medium : .regular))
                 .padding(.horizontal, 10)
                 .frame(height: 22)
                 .contentShape(Capsule())
         }
-        .buttonStyle(CapsuleStyle(destructive: destructive, hovering: hovering))
+        .buttonStyle(CapsuleStyle(destructive: destructive, prominent: prominent, hovering: hovering))
         .onHover { hovering = $0 }
     }
 }
 
 struct CapsuleStyle: ButtonStyle {
     var destructive = false
+    var prominent = false
     var hovering = false
     @Environment(\.colorSchemeContrast) private var contrast
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(destructive && hovering ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+            .foregroundStyle(foreground)
             .background(Capsule().fill(fill(pressed: configuration.isPressed)))
             .overlay {
                 if contrast == .increased { Capsule().strokeBorder(Color.primary.opacity(0.35), lineWidth: 1) }
             }
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.2, dampingFraction: 0.8), value: configuration.isPressed)
             .animation(.easeOut(duration: 0.12), value: hovering)
     }
 
+    private var foreground: AnyShapeStyle {
+        if prominent { return AnyShapeStyle(.white) }
+        return destructive && hovering ? AnyShapeStyle(.red) : AnyShapeStyle(.primary)
+    }
+
     private func fill(pressed: Bool) -> Color {
+        if prominent { return Color.red.opacity(pressed ? 0.75 : hovering ? 1 : 0.88) }
         let tint = destructive && hovering ? Color.red : Color.primary
         if pressed { return tint.opacity(0.2) }
         return tint.opacity(hovering ? 0.13 : 0.07)
     }
 }
 
-/// The port as a small capsule chip, in tabular digits so a column of them lines up.
-struct PortChip: View {
-    let port: UInt16
+/// A small round icon button, quiet until hovered, styled like `CapsuleButton`.
+struct IconButton: View {
+    let systemImage: String
+    var iconSize: CGFloat = 10
+    var destructive = false
+    let action: () -> Void
+    @ViewState private var hovering = false
 
     var body: some View {
-        Text(verbatim: ":\(port)")
-            .font(.system(size: 11, weight: .medium).monospacedDigit())
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 7)
-            .frame(height: 20)
-            .background(Capsule().fill(Color.primary.opacity(0.07)))
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: iconSize, weight: .medium))
+                .frame(width: 22, height: 22)
+                .contentShape(Circle())
+        }
+        .buttonStyle(CapsuleStyle(destructive: destructive, hovering: hovering))
+        .onHover { hovering = $0 }
+    }
+}
+
+/// The port as a small capsule right after the name, as tall as the name's line, in tabular digits.
+/// After Copy URL it shows a checkmark for a moment at the same width, so the name beside it never shifts.
+struct PortChip: View {
+    let port: UInt16
+    var copied = false
+
+    var body: some View {
+        ZStack {
+            // A light blur on whichever is leaving, so the two read as one thing changing, not two overlapping.
+            Text(verbatim: ":\(port)")
+                .opacity(copied ? 0 : 1)
+                .blur(radius: copied ? 2 : 0)
+            Image(systemName: "checkmark")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.green)
+                .scaleEffect(copied ? 1 : 0.9)
+                .blur(radius: copied ? 0 : 2)
+                .opacity(copied ? 1 : 0)
+        }
+        .font(.system(size: 10, weight: .medium).monospacedDigit())
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 5)
+        .frame(height: 16)
+        .background(Capsule().fill(copied ? Color.green.opacity(0.15) : Color.primary.opacity(0.07)))
     }
 }
 
@@ -287,16 +310,6 @@ struct TabSwitcher: View {
 }
 
 extension View {
-    /// Liquid Glass capsules on macOS 26 and later; standard bordered buttons before.
-    @ViewBuilder func pillStyle(destructive: Bool) -> some View {
-        let styled = controlSize(.small).buttonBorderShape(.capsule).tint(destructive ? .red : nil)
-        if #available(macOS 26.0, *) {
-            if destructive { styled.buttonStyle(.glassProminent) } else { styled.buttonStyle(.glass) }
-        } else {
-            if destructive { styled.buttonStyle(.borderedProminent) } else { styled.buttonStyle(.bordered) }
-        }
-    }
-
     /// An inset separator, like a menu's.
     func separatorBelow() -> some View {
         VStack(spacing: 0) {
@@ -306,4 +319,43 @@ extension View {
                 .padding(.vertical, 5)
         }
     }
+}
+
+/// Controls that appear on hover: they slide in a few points from the row's trailing edge (the right,
+/// or the left in a right-to-left language) as they come into focus, and slip back there faster than
+/// they came. Short, because a row is hovered many times a minute. With Reduce Motion on, only the fade.
+struct HoverReveal: ViewModifier {
+    var shown: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How far they travel: enough to say where they come from, on a 22 pt control.
+    static let distance: CGFloat = 6
+
+    func body(content: Content) -> some View {
+        let still = reduceMotion || shown
+        content
+            .opacity(shown ? 1 : 0)
+            // A positive x is toward the trailing edge in either direction: SwiftUI mirrors offsets.
+            .offset(x: still ? 0 : Self.distance)
+            .blur(radius: still ? 0 : 3)
+            .animation(Motion.easeOut(shown ? 0.15 : 0.1), value: shown)
+            .allowsHitTesting(shown)
+            .accessibilityHidden(!shown)
+    }
+}
+
+/// One control turning into another in the same spot (Stop into its red confirmation, the spinner,
+/// Force Quit): each grows a touch from the trailing edge, where they all sit, with a light blur so the
+/// outgoing and incoming controls blend instead of showing double while they cross.
+struct ControlSwap: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .opacity(phase.isIdentity ? 1 : 0)
+            .scaleEffect(phase.isIdentity ? 1 : 0.95, anchor: .trailing)
+            .blur(radius: phase.isIdentity ? 0 : 2)
+    }
+}
+
+extension View {
+    func hoverReveal(_ shown: Bool) -> some View { modifier(HoverReveal(shown: shown)) }
 }

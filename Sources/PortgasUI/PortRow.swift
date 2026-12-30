@@ -1,12 +1,13 @@
 import PortgasCore
 import SwiftUI
 
-/// One running server: icon, name, branch or folder, and the port in a column on the right.
-/// Click opens it. Hovering reveals Stop and a menu with everything else.
+/// One running server: icon, name with its port beside it, and the branch or folder underneath.
+/// Click opens it. Hovering reveals Options (the right-click menu) and Stop at the right edge.
 struct PortRow: View {
     let item: PortItem
     @Bindable var model: AppModel
     @ViewState private var draft = ""
+    @ViewState private var optionsHovering = false
     @FocusState private var nameFocused: Bool
 
     private var name: String { model.name(item) }
@@ -19,21 +20,21 @@ struct PortRow: View {
         HStack(spacing: 10) {
             ItemIcon(item: item, muted: isStopping)
             VStack(alignment: .leading, spacing: 1) {
-                if isRenaming { renameField } else { title }
+                titleLine
+                // The full width, so it never re-truncates on hover: the controls fade it out beneath them.
                 subtitle
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .mask(TrailingFade(covered: coveredWidth > 0 ? coveredWidth + 6 : 0)
+                        // In step with the controls coming in over it.
+                        .animation(Motion.easeOut(isHighlighted ? 0.15 : 0.1), value: isHighlighted))
             }
-            // Always the full width, so the name truncates the same way whether or not the row is hovered;
-            // whatever floats on the right fades the text out beneath it instead of re-truncating it.
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Reaches 6pt past the edges, so the rename caret and selection at the very edge aren't clipped.
-            .mask(TrailingFade(covered: coveredWidth > 0 ? coveredWidth + 6 : 0).padding(-6))
             .allowsHitTesting(isRenaming)
-            port
         }
         .padding(.horizontal, Metrics.rowPadding)
         .frame(minHeight: 44)
         .overlay(alignment: .trailing) {
-            trailing.padding(.trailing, Metrics.rowPadding + Metrics.portColumn + 6)
+            trailing.padding(.trailing, Metrics.rowPadding)
         }
         // The row's click target sits behind the content, so the controls on top stay clickable.
         // The text swaps instantly (a crossfade would ghost it); only the ring fades.
@@ -59,10 +60,23 @@ struct PortRow: View {
             if inside { model.highlightedID = item.id } else if model.highlightedID == item.id { model.highlightedID = nil }
         }
         .contextMenu { PortActions(item: item, model: model) }
-        .help(tooltip)
     }
 
     // MARK: Text
+
+    /// The name with its port right after it. The line always stops short of the hovered row's controls,
+    /// so the port is never covered and a long name truncates the same way whether or not the row is hovered.
+    private var titleLine: some View {
+        HStack(spacing: 6) {
+            if isRenaming { renameField } else { title }
+            PortChip(port: item.port, copied: model.copiedID == item.id)
+                .fixedSize()
+                .accessibilityLabel("Copied")
+                .accessibilityHidden(model.copiedID != item.id)
+        }
+        .padding(.trailing, Metrics.rowControls + 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
     private var title: some View {
         Text(name)
@@ -122,53 +136,55 @@ struct PortRow: View {
             switch stopState {
             case .confirm?:
                 // iOS's delete pattern: the control turns into a red confirmation in place.
-                Button("Stop") { model.stop(item) }
-                    .pillStyle(destructive: true)
-                    .help("Click again to stop \(name)")
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                CapsuleButton(title: "Stop", prominent: true) { model.stop(item) }
+                    .tip("Click again to stop")
+                    .accessibilityLabel("Confirm stopping \(name)")
+                    .transition(ControlSwap())
             case .stopping?:
                 ProgressView()
                     .controlSize(.small)
-                    .help("Stopping \(name)…")
-                    .transition(.opacity)
+                    .tip("Stopping")
+                    .transition(ControlSwap())
             case .needsForce?:
-                Button("Force Quit") { model.forceQuit(item) }
-                    .pillStyle(destructive: true)
-                    .help("\(name) is still running. Force it to quit.")
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                CapsuleButton(title: "Force Quit", prominent: true) { model.forceQuit(item) }
+                    .tip("Still running")
+                    .accessibilityLabel("Force quit \(name)")
+                    .transition(ControlSwap())
             case nil:
-                // Always built, only faded: if the ••• menu is open when the pointer leaves the row,
-                // removing the view would close the menu under the user.
+                // Always built, only faded, so hovering in and out never rebuilds the buttons.
+                // Stop sits at the edge, so its confirmation appears right where it was clicked.
                 HStack(spacing: 4) {
+                    optionsMenu
+                    // Its label says it all, so no tooltip.
                     CapsuleButton(title: "Stop", destructive: true) { model.stop(item) }
-                        .help(item.category.needsStopConfirmation ? "Stop \(name) (asks first)" : "Stop \(name)")
-                    moreMenu
+                        .accessibilityLabel("Stop \(name)")
                 }
-                .opacity(isHighlighted ? 1 : 0)
-                .allowsHitTesting(isHighlighted)
-                .accessibilityHidden(!isHighlighted)
+                .hoverReveal(isHighlighted)
+                .transition(ControlSwap())
             }
         }
     }
 
-    /// How much of the text's trailing edge the floating controls cover.
+    /// How much of the subtitle's trailing edge the floating controls cover.
     private var coveredWidth: CGFloat {
         switch stopState {
         case .confirm?: 48
         case .stopping?: 20
         case .needsForce?: 76
-        case nil: isHighlighted ? 72 : 0
+        case nil: isHighlighted ? Metrics.rowControls : 0
         }
     }
 
-    private var moreMenu: some View {
+    /// The right-click menu, behind ••• in a round button.
+    private var optionsMenu: some View {
         Menu {
             PortActions(item: item, model: model)
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 11, weight: .bold))
+                .font(.system(size: 11, weight: .medium))
                 .frame(width: 22, height: 22)
-                .background(Circle().fill(Color.primary.opacity(0.07)))
+                .background(Circle().fill(Color.primary.opacity(optionsHovering ? 0.13 : 0.07)))
+                .animation(.easeOut(duration: 0.12), value: optionsHovering)
                 .contentShape(Circle())
         }
         .menuStyle(.button)
@@ -176,26 +192,9 @@ struct PortRow: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .foregroundStyle(.primary)
-        .help("More")
-        .accessibilityLabel("More actions for \(name)")
-    }
-
-    private var port: some View {
-        ZStack(alignment: .trailing) {
-            if model.copiedID == item.id {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.green)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-                    .accessibilityLabel("Copied")
-            } else {
-                PortChip(port: item.port)
-                    .transition(.opacity)
-            }
-        }
-        .frame(width: Metrics.portColumn, alignment: .trailing)
-        .allowsHitTesting(false)
-        .accessibilityHidden(model.copiedID != item.id)
+        .onHover { optionsHovering = $0 }
+        .tip("Options")
+        .accessibilityLabel("Options for \(name)")
     }
 
     // MARK: Descriptions
@@ -204,14 +203,6 @@ struct PortRow: View {
         var parts = [name, "port \(item.port)"]
         if let branch = item.branch { parts.append("branch \(branch)") }
         return parts.joined(separator: ", ")
-    }
-
-    private var tooltip: String {
-        var details = [item.processName, "PID \(item.pid)"]
-        if let folder = item.workingDirectory, folder != "/" {
-            details.insert((folder as NSString).abbreviatingWithTildeInPath, at: 0)
-        }
-        return "\(item.url.absoluteString)\n\(details.joined(separator: " · "))"
     }
 }
 
@@ -242,7 +233,7 @@ private struct TrailingFade: View {
     }
 }
 
-/// The same actions in the right-click menu and the ••• menu.
+/// The right-click and ••• menu: everything a row can do.
 struct PortActions: View {
     let item: PortItem
     let model: AppModel

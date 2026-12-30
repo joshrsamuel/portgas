@@ -10,11 +10,11 @@ A flame fruit and a number sit in your menu bar: how many of your servers are li
 
 - **Your servers, nothing else.** Every listening TCP port you own, with a name, the port and the git branch.
 - **Zero setup.** Apps (Spotify, Raycast, Discord…) and macOS services (AirPlay, rapportd) are hidden from the start. Dev servers, Docker and Homebrew services like Postgres and Redis are shown.
-- **Open** `http://localhost:<port>` with a click, or **Copy URL** from the right-click menu.
-- **Rename** anything in place (right-click or ••• › Rename; Return saves, Escape cancels). Names are tied to the project folder, so they follow a server to a new port. Clear the name to get the default back.
+- **Open** `http://localhost:<port>` by clicking its row, or **Copy URL** from the ••• or right-click menu.
+- **Rename** anything in place (••• or right-click › Rename; Return saves, Escape cancels). Names are tied to the project folder, so they follow a server to a new port. Clear the name to get the default back.
 - **Hide** a single port, or **Always hide** an app or project, even after it changes ports.
 - **N hidden**: nothing disappears silently. Expand it to see what's hidden and why, and show anything again.
-- **Stop** politely (SIGTERM). If it's still running after about 3 seconds, **Force Quit** appears.
+- **Stop** politely (SIGTERM). If it's still running after about 3 seconds, **Force Quit** appears. **Stop All**, next to the running count, stops every visible server after a second click.
 - **Settings tab:** Launch at Login, the version, and Quit.
 - **Keyboard:** ↑ ↓ to move, ↩ to open, ⌘C to copy the URL, ⌘⌫ to stop, ⌘1 / ⌘, to switch tabs, ⌘Q to quit, Esc to close.
 

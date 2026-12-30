@@ -29,6 +29,9 @@ struct MenuContent: View {
         .onKeyPress(phases: .down, action: handleKey)
         .onAppear { panelFocused = true }
         .onChange(of: model.panelOpenCount) { panelFocused = true }
+        // Tooltips are drawn over everything in the panel, and forgotten each time it opens.
+        .tipLayer()
+        .environment(\.tipEpoch, model.panelOpenCount)
     }
 
     // MARK: Header
@@ -38,11 +41,17 @@ struct MenuContent: View {
             TabSwitcher(model: model)
             Spacer()
             if model.tab == .ports {
-                Text(summary)
-                    .font(.system(size: 12).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.numericText())
-                    .transition(.opacity)
+                HStack(spacing: 8) {
+                    Text(summary)
+                        .font(.system(size: 12).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                    if model.visiblePortCount > 0 {
+                        StopAllButton(model: model)
+                            .transition(.opacity)
+                    }
+                }
+                .transition(.opacity)
             }
         }
         // The tab pill's outer edge sits as far from the panel corner as a row highlight does.
@@ -64,6 +73,10 @@ struct MenuContent: View {
 
     /// ↑↓ move, ↩ opens, ⌘C copies the URL, ⌘⌫ stops, ⌘1 / ⌘, switch tabs, ⌘Q quits. Escape closes.
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
+        Motion.instantly { respond(to: press) == .handled } ? .handled : .ignored
+    }
+
+    private func respond(to press: KeyPress) -> KeyPress.Result {
         guard model.renamingID == nil else { return .ignored }
         if press.modifiers.contains(.command) {
             switch press.characters {
@@ -176,7 +189,7 @@ struct SettingsPage: View {
                 }
                 Spacer()
                 CapsuleButton(title: "Quit") { NSApplication.shared.terminate(nil) }
-                    .help("Quit Portgas (⌘Q)")
+                    .tip("Quit Portgas  ⌘Q")
             }
             .padding(.horizontal, Metrics.rowPadding)
             .frame(minHeight: 44)
@@ -203,7 +216,7 @@ struct HiddenSection: View {
                     .foregroundStyle(.secondary)
                     .contentTransition(.numericText())
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(model.showHidden ? 90 : 0))
             }
@@ -272,6 +285,29 @@ struct HiddenRow: View {
 }
 
 // MARK: - Pieces
+
+/// Stops every visible server. The first click turns it into a red confirmation in place, like a row's
+/// Stop for an app; it goes back on its own after a few seconds.
+private struct StopAllButton: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if model.confirmingStopAll {
+                CapsuleButton(title: "Stop All", prominent: true) { model.stopAll() }
+                    .tip("Click again to stop all")
+                    .accessibilityLabel("Confirm stopping all servers")
+                    .transition(ControlSwap())
+            } else {
+                IconButton(systemImage: "stop.fill", iconSize: 8, destructive: true) { model.stopAll() }
+                    .tip("Stop all")
+                    .accessibilityLabel("Stop all servers")
+                    .transition(ControlSwap())
+            }
+        }
+        .disabled(model.isStoppingAll)
+    }
+}
 
 private struct EmptyState: View {
     var body: some View {

@@ -8,7 +8,7 @@ ARCHS    := --arch arm64 --arch x86_64
 TESTING_PLUGINS := $(shell xcode-select -p)/usr/lib/swift/host/plugins/testing
 TEST_FLAGS := $(if $(wildcard $(TESTING_PLUGINS)),-Xswiftc -plugin-path -Xswiftc $(TESTING_PLUGINS),)
 
-.PHONY: app test install run dmg clean
+.PHONY: app test install run dmg release clean
 
 app:
 	swift build -c $(CONFIG) $(ARCHS) --product Portgas
@@ -44,6 +44,14 @@ dmg: app
 	rm -f $(DMG)
 	$(DMGENV)/bin/dmgbuild -s dmg/settings.py "Portgas" $(DMG)
 	@echo "Built $(DMG)"
+
+# The two files to upload to a GitHub release: the DMG named with its version, and its checksum.
+VERSION := $(shell /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resources/Info.plist)
+
+release: dmg
+	cp $(DMG) build/Portgas-$(VERSION).dmg
+	cd build && shasum -a 256 Portgas-$(VERSION).dmg > Portgas-$(VERSION).dmg.sha256
+	@echo "Built build/Portgas-$(VERSION).dmg and build/Portgas-$(VERSION).dmg.sha256"
 
 clean:
 	rm -rf .build build

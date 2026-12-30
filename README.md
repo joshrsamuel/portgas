@@ -32,7 +32,7 @@ This builds and signs `build/Portgas.app`. Drag it into Applications, or run `ma
 
 Portgas is signed to run locally (an ad-hoc signature) and isn't notarized. Apps you build yourself open normally. **If you share a build**, macOS blocks its first launch on the other Mac: open it once, then go to **System Settings › Privacy & Security** and click **Open Anyway**.
 
-`make dmg` builds `build/Portgas.dmg`: the app, an Applications link and the flame background. It installs `dmgbuild` into `build/` the first time. The layout lives in `dmg/settings.py`, the artwork in `dmg/background-source.png`.
+`make dmg` builds `build/Portgas.dmg`: the app, an Applications link and the flame background. It installs `dmgbuild` into `build/` the first time. `make release` also writes `build/Portgas-<version>.dmg` and its `.sha256`, the two files to attach to a GitHub release. The layout lives in `dmg/settings.py`, the artwork in `dmg/background-source.png`.
 
 There's no auto-updater. To update, pull and run `make install` again.
 

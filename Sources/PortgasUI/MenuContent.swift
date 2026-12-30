@@ -1,0 +1,326 @@
+import PortgasCore
+import SwiftUI
+
+/// The panel under the menu bar flame: capsule tabs on top, then Ports (servers and what's hidden)
+/// or Settings. The panel window is the material; nothing in here adds another layer of glass.
+struct MenuContent: View {
+    @Bindable var model: AppModel
+    @FocusState private var panelFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            ZStack(alignment: .top) {
+                switch model.tab {
+                case .ports:
+                    PortsPage(model: model)
+                        .transition(.opacity.combined(with: .offset(x: -14)))
+                case .settings:
+                    SettingsPage(model: model)
+                        .transition(.opacity.combined(with: .offset(x: 14)))
+                }
+            }
+        }
+        .padding(Metrics.inset)
+        .frame(width: Metrics.width)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($panelFocused)
+        .onKeyPress(phases: .down, action: handleKey)
+        .onAppear { panelFocused = true }
+        .onChange(of: model.panelOpenCount) { panelFocused = true }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack {
+            TabSwitcher(model: model)
+            Spacer()
+            if model.tab == .ports {
+                Text(summary)
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .transition(.opacity)
+            }
+        }
+        // The tab pill's outer edge sits as far from the panel corner as a row highlight does.
+        .padding(.leading, 2)
+        .padding(.trailing, Metrics.rowPadding)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
+    }
+
+    private var summary: String {
+        switch model.visiblePortCount {
+        case 0: "Nothing running"
+        case 1: "1 running"
+        case let count: "\(count) running"
+        }
+    }
+
+    // MARK: Keyboard
+
+    /// ↑↓ move, ↩ opens, ⌘C copies the URL, ⌘⌫ stops, ⌘1 / ⌘, switch tabs, ⌘Q quits. Escape closes.
+    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
+        guard model.renamingID == nil else { return .ignored }
+        if press.modifiers.contains(.command) {
+            switch press.characters {
+            case "q": NSApplication.shared.terminate(nil); return .handled
+            case ",", "2": model.select(.settings); return .handled
+            case "1": model.select(.ports); return .handled
+            default: break
+            }
+        }
+        guard model.tab == .ports else { return .ignored }
+        switch press.key {
+        case .downArrow:
+            model.moveHighlight(by: 1)
+            return .handled
+        case .upArrow:
+            model.moveHighlight(by: -1)
+            return .handled
+        case .return:
+            guard let item = model.highlightedItem else { return .ignored }
+            model.open(item)
+            return .handled
+        default:
+            break
+        }
+        guard press.modifiers.contains(.command), let item = model.highlightedItem else { return .ignored }
+        if press.characters == "c" {
+            model.copyURL(item)
+            return .handled
+        }
+        if press.key == .delete || press.key == .deleteForward {
+            model.stop(item)
+            return .handled
+        }
+        return .ignored
+    }
+}
+
+// MARK: - Ports
+
+struct PortsPage: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        let items = model.visibleItems
+        VStack(spacing: 0) {
+            if model.hasLoaded && items.isEmpty {
+                EmptyState()
+            } else {
+                Scrolling(count: items.count, rowHeight: 44, maxRows: 8) {
+                    ForEach(items) { item in
+                        PortRow(item: item, model: model)
+                            .transition(RowFold())
+                    }
+                }
+            }
+            if model.hiddenCount > 0 {
+                Divider()
+                    .padding(.horizontal, Metrics.rowPadding)
+                    .padding(.vertical, 5)
+                HiddenSection(model: model)
+            }
+        }
+    }
+}
+
+// MARK: - Settings
+
+struct SettingsPage: View {
+    @Bindable var model: AppModel
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            MenuRow(height: 36, action: { model.setLaunchAtLogin(!model.launchAtLogin) }) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Launch at Login")
+                    Text("Start Portgas when you log in to your Mac.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("Launch at Login", isOn: .constant(model.launchAtLogin))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+                    .allowsHitTesting(false)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Launch at Login")
+            .accessibilityValue(model.launchAtLogin ? "On" : "Off")
+            .accessibilityAddTraits(.isToggle)
+
+            Divider()
+                .padding(.horizontal, Metrics.rowPadding)
+                .padding(.vertical, 5)
+
+            HStack(spacing: 10) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 30, height: 30)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Portgas").font(.system(size: 13, weight: .semibold))
+                    Text("Version \(version)")
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                CapsuleButton(title: "Quit") { NSApplication.shared.terminate(nil) }
+                    .help("Quit Portgas (⌘Q)")
+            }
+            .padding(.horizontal, Metrics.rowPadding)
+            .frame(minHeight: 44)
+        }
+    }
+}
+
+// MARK: - Hidden
+
+/// "Hidden", collapsed by default, like Wi-Fi's Other Networks.
+struct HiddenSection: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        let groups = model.hiddenGroups
+        VStack(spacing: 0) {
+            MenuRow(action: model.toggleHidden) {
+                Text("Hidden")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("\(model.hiddenCount)")
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(model.showHidden ? 90 : 0))
+            }
+            .accessibilityLabel("\(model.hiddenCount) hidden")
+            .accessibilityValue(model.showHidden ? "Expanded" : "Collapsed")
+            .accessibilityHint(model.showHidden ? "Collapses the list" : "Shows what's hidden")
+
+            if model.showHidden {
+                Scrolling(count: groups.count, rowHeight: 36, maxRows: 7) {
+                    ForEach(groups) { group in
+                        HiddenRow(group: group, model: model)
+                            .transition(RowFold())
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+    }
+}
+
+struct HiddenRow: View {
+    let group: AppModel.HiddenGroup
+    @Bindable var model: AppModel
+    @ViewState private var hovering = false
+
+    private var name: String { model.name(group.first) }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ItemIcon(item: group.first, size: Metrics.smallIconSize, muted: true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(verbatim: "\(group.reason.label) · \(group.ports.map { ":\($0)" }.joined(separator: " "))")
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            CapsuleButton(title: "Show") { model.show(group) }
+                .opacity(hovering ? 1 : 0)
+                .allowsHitTesting(hovering)
+                .accessibilityLabel("Show \(name)")
+        }
+        .padding(.horizontal, Metrics.rowPadding)
+        .frame(minHeight: 36)
+        .background(RowHighlight(active: hovering))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .contextMenu {
+            Button("Show") { model.show(group) }
+            Divider()
+            ForEach(group.ports, id: \.self) { port in
+                if let item = group.items.first(where: { $0.port == port }) {
+                    Button(group.ports.count > 1 ? "Open :\(port) in Browser" : "Open in Browser") { model.open(item) }
+                }
+            }
+            if group.ports.count == 1 {
+                Button("Copy URL") { model.copyURL(group.first) }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Show") { model.show(group) }
+    }
+}
+
+// MARK: - Pieces
+
+private struct EmptyState: View {
+    var body: some View {
+        VStack(spacing: 6) {
+            FruitOutline()
+                .stroke(.tertiary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                .frame(width: 24, height: 24)
+                .padding(.bottom, 2)
+            Text("No Servers Running")
+                .font(.system(size: 13, weight: .semibold))
+            Text("Start a dev server and it shows up here.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 20)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Always a scroll view, sized to its rows until there are more than `maxRows`, then scrollable.
+/// Never switching between a stack and a scroll view means crossing the limit doesn't rebuild the rows.
+private struct Scrolling<Content: View>: View {
+    let count: Int
+    let rowHeight: CGFloat
+    let maxRows: Int
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let scrolls = count > maxRows
+        ScrollView {
+            VStack(spacing: 0) { content() }
+        }
+        .scrollDisabled(!scrolls)
+        .scrollIndicators(scrolls ? .automatic : .never)
+        .scrollBounceBehavior(.basedOnSize)
+        // Half a row past the edge when it scrolls, so it's obvious there's more.
+        .frame(height: rowHeight * (scrolls ? CGFloat(maxRows) + 0.5 : CGFloat(count)))
+    }
+}
+
+/// Rows come and go by folding from their top edge while they fade, in step with the rows below
+/// sliding into their place, so nothing ever slides over a row that's still leaving.
+private struct RowFold: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .opacity(phase.isIdentity ? 1 : 0)
+            .mask(alignment: .top) {
+                Rectangle().scaleEffect(x: 1, y: phase.isIdentity ? 1 : 0.001, anchor: .top)
+            }
+    }
+}

@@ -1,0 +1,74 @@
+# Portgas
+
+A free, native macOS menu bar app for seeing and managing local ports.
+
+**Only the ports I care about, named my way.**
+
+A flame fruit and a number sit in your menu bar: how many of your servers are listening right now. Click it to see them, open them, name them, hide the noise and stop what you're done with.
+
+## Features
+
+- **Your servers, nothing else.** Every listening TCP port you own, with a name, the port and the git branch.
+- **Zero setup.** Apps (Spotify, Raycast, Discord…) and macOS services (AirPlay, rapportd) are hidden from the start. Dev servers, Docker and Homebrew services like Postgres and Redis are shown.
+- **Open** `http://localhost:<port>` with a click, or **Copy URL** from the right-click menu.
+- **Rename** anything in place (right-click or ••• › Rename; Return saves, Escape cancels). Names are tied to the project folder, so they follow a server to a new port. Clear the name to get the default back.
+- **Hide** a single port, or **Always hide** an app or project, even after it changes ports.
+- **N hidden**: nothing disappears silently. Expand it to see what's hidden and why, and show anything again.
+- **Stop** politely (SIGTERM). If it's still running after about 3 seconds, **Force Quit** appears.
+- **Settings tab:** Launch at Login, the version, and Quit.
+- **Keyboard:** ↑ ↓ to move, ↩ to open, ⌘C to copy the URL, ⌘⌫ to stop, ⌘1 / ⌘, to switch tabs, ⌘Q to quit, Esc to close.
+
+The panel has continuous rounded corners and uses Liquid Glass on macOS 26 and later; on macOS 14 and 15, the standard popover material.
+
+## Install
+
+Requires macOS 14 or later and Apple's command-line tools (`xcode-select --install`) or Xcode.
+
+```sh
+make
+```
+
+This builds and signs `build/Portgas.app`. Drag it into Applications, or run `make install` to copy it there.
+
+Portgas is signed to run locally (an ad-hoc signature) and isn't notarized. Apps you build yourself open normally. **If you share a build**, macOS blocks its first launch on the other Mac: open it once, then go to **System Settings › Privacy & Security** and click **Open Anyway**.
+
+There's no auto-updater. To update, pull and run `make install` again.
+
+## How it decides
+
+**Default name:** the git repo folder, else the app's name, else the working folder, else the process name.
+
+**What's shown by default:**
+
+| Shown | Hidden |
+| --- | --- |
+| Command-line servers (node, python, ruby, Go, Rust…) | Apps and their helpers (anything in an `.app`, or launched straight from one with no shell in between) |
+| Homebrew services (Postgres, Redis…) | macOS services (`/System`, `/usr/libexec`, `/usr/sbin`) |
+| Docker, OrbStack, Rancher Desktop, Podman Desktop, Postgres.app, DBngin, Herd, MAMP, Local | |
+
+There's no port-range filtering. Your choices always win over these defaults.
+
+**Stopping a dev server** also stops the `npm`/`pnpm`/`yarn`/`bun`/`nodemon`/`--watch` wrapper above it and everything below it, so it can't respawn. Portgas never stops the shell, terminal or editor you started it from.
+
+**Stopping an app or Docker** needs a second click, and stops only the process that owns the port.
+
+**Force Quit** checks that each process is still the one it asked to stop (same pid and start time) before sending SIGKILL.
+
+## Development
+
+```sh
+make test   # unit tests: parsing, naming, hiding, stop planning
+make run    # build and open
+```
+
+Swift and SwiftUI, no third-party dependencies. `Sources/PortgasCore` holds everything that can be tested without a UI; `Sources/PortgasUI` is the status item, panel and views (with Xcode Previews in `Previews.swift`); `Sources/Portgas` is only the entry point.
+
+## Credits
+
+Inspired by [Port Menu](https://github.com/wieandteduard/port-menu) by [wieandteduard](https://github.com/wieandteduard) (MIT, per its README). Port Menu was used as a reference for what to build; Portgas is written from scratch and contains none of its code.
+
+Portgas is an unofficial fan project, named for and drawn after the Flame-Flame Fruit from One Piece. It has no affiliation with One Piece, Eiichiro Oda, Shueisha or Toei Animation.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

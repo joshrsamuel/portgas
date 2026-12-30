@@ -59,8 +59,9 @@ final class PanelWindow: NSPanel {
     /// Room inside the window around the glass, for the glass's own shadow, which spreads mostly downward.
     /// Without it the shadow is cut off at the window's square edges. The top is the 6pt gap under the
     /// menu bar, where the shadow has already faded out.
+    /// The shadow reaches further on macOS 27 than on 26. Too little room shows as a pale box with a hard edge.
     static var shadowRoom: NSEdgeInsets {
-        if #available(macOS 26.0, *) { return NSEdgeInsets(top: 6, left: 16, bottom: 26, right: 16) }
+        if #available(macOS 26.0, *) { return NSEdgeInsets(top: 6, left: 56, bottom: 88, right: 56) }
         return NSEdgeInsets()
     }
 
@@ -194,6 +195,41 @@ final class PanelWindow: NSPanel {
 /// The window's content: the glass, with room around it for the glass's shadow.
 /// A click that lands in that room is a click outside the panel.
 private final class PanelRoot: NSView {
+    /// How much of the glass's own shadow shows: 1 is the system's, 0 is none.
+    private static let shadowStrength: CGFloat = 0.55
+
+    private let shadowMask = CALayer()
+    private let shadowDim = CALayer()
+    private let panelCutout = CALayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        // The mask's alpha scales what's under it: fully on over the panel, a fraction in the room around it.
+        shadowDim.backgroundColor = NSColor.black.withAlphaComponent(Self.shadowStrength).cgColor
+        panelCutout.backgroundColor = NSColor.black.cgColor
+        panelCutout.cornerRadius = Metrics.panelRadius
+        panelCutout.cornerCurve = .continuous
+        shadowMask.addSublayer(shadowDim)
+        shadowMask.addSublayer(panelCutout)
+        layer?.mask = shadowMask
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layout() {
+        super.layout()
+        let room = PanelWindow.shadowRoom
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shadowMask.frame = bounds
+        shadowDim.frame = bounds
+        // A point past the glass edge, so the edge itself keeps its full strength.
+        panelCutout.frame = NSRect(x: room.left, y: room.bottom, width: bounds.width - room.left - room.right,
+                                   height: bounds.height - room.top - room.bottom).insetBy(dx: -1, dy: -1)
+        CATransaction.commit()
+    }
+
     override func mouseDown(with event: NSEvent) {
         (window as? PanelWindow)?.onClickOutside?()
     }

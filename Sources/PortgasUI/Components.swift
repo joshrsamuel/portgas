@@ -286,10 +286,21 @@ struct TabSwitcher: View {
         HStack(spacing: 2) {
             ForEach(AppModel.Tab.allCases) { tab in
                 let selected = model.tab == tab
+                // A dot on Settings while an update is waiting there, like a badge on a menu item.
+                let badged = tab == .settings && model.availableUpdate != nil
                 Button { model.select(tab) } label: {
                     Text(tab.rawValue)
                         .font(.system(size: 12, weight: selected ? .semibold : .medium))
                         .foregroundStyle(selected ? .primary : .secondary)
+                        .overlay(alignment: .topTrailing) {
+                            if badged {
+                                Circle()
+                                    .fill(Color.accentColor)
+                                    .frame(width: 5, height: 5)
+                                    .offset(x: 6, y: -1)
+                                    .transition(.opacity)
+                            }
+                        }
                         .padding(.horizontal, 12)
                         .frame(height: 24)
                         .background {
@@ -304,6 +315,7 @@ struct TabSwitcher: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
+                .accessibilityValue(badged ? "Update available" : "")
             }
         }
         .padding(2)

@@ -26,6 +26,10 @@ final class AppModel {
     private(set) var launchAtLogin = LaunchAtLogin.isEnabled
     /// Launch at Login is waiting for the user to allow it in System Settings.
     private(set) var launchNeedsApproval = LaunchAtLogin.needsApproval
+    /// Check GitHub once a day for a newer version.
+    private(set) var checksForUpdates: Bool
+    /// A newer release than this one, shown in Settings.
+    private(set) var availableUpdate: Release?
     /// Keyed by `stopKey`: port and project, so the state follows a server that a wrapper respawns,
     /// and two servers on one port never share it.
     private(set) var stopStates: [String: StopState] = [:]
@@ -54,6 +58,8 @@ final class AppModel {
     }
 
     private let store: PreferencesStore
+    private let updates: UpdateStore
+    private var updateCheck: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
     private var loop: Task<Void, Never>?
     private var panelOpen = false
@@ -61,9 +67,17 @@ final class AppModel {
     private var paused = false
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
-    init(store: PreferencesStore = PreferencesStore()) {
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+
+    init(store: PreferencesStore = PreferencesStore(), updates: UpdateStore = UpdateStore()) {
         self.store = store
         self.prefs = store.load()
+        self.updates = updates
+        self.checksForUpdates = updates.enabled
+        // Forgotten once it's installed.
+        self.availableUpdate = updates.enabled
+            ? updates.available.flatMap { UpdateCheck.isVersion($0.version, newerThan: Self.version) ? $0 : nil }
+            : nil
         observePause()
         restartLoop()
     }
@@ -72,8 +86,13 @@ final class AppModel {
     /// Fixed sample data for Xcode Previews: never scans, never touches the user's preferences.
     init(preview items: [PortItem], prefs: Preferences = Preferences(), tab: Tab = .ports,
          showHidden: Bool = false, highlightedID: PortItem.ID? = nil, copiedID: PortItem.ID? = nil,
-         renamingID: PortItem.ID? = nil, stopStates: [String: StopState] = [:], launchAtLogin: Bool = true) {
-        self.store = PreferencesStore(defaults: UserDefaults(suiteName: "app.portgas.previews")!)
+         renamingID: PortItem.ID? = nil, stopStates: [String: StopState] = [:], launchAtLogin: Bool = true,
+         availableUpdate: Release? = nil) {
+        let previews = UserDefaults(suiteName: "app.portgas.previews")!
+        self.store = PreferencesStore(defaults: previews)
+        self.updates = UpdateStore(defaults: previews)
+        self.checksForUpdates = true
+        self.availableUpdate = availableUpdate
         self.prefs = prefs
         self.items = items
         self.hasLoaded = true
@@ -248,6 +267,7 @@ final class AppModel {
         panelOpen = true
         refreshLaunchAtLogin()
         restartLoop()
+        checkForUpdatesIfDue()
     }
 
     /// Closing cancels a rename in progress, as a menu forgets what you were doing in it.
@@ -321,6 +341,42 @@ final class AppModel {
     private func refreshLaunchAtLogin() {
         launchAtLogin = LaunchAtLogin.isEnabled
         launchNeedsApproval = LaunchAtLogin.needsApproval
+    }
+
+    // MARK: Updates
+
+    /// Turning checks on checks right away; turning them off forgets what was found.
+    func setChecksForUpdates(_ enabled: Bool) {
+        updates.enabled = enabled
+        checksForUpdates = enabled
+        if enabled {
+            checkForUpdatesIfDue(force: true)
+        } else {
+            updateCheck?.cancel()
+            updateCheck = nil
+            updates.available = nil
+            withMotion { availableUpdate = nil }
+        }
+    }
+
+    func downloadUpdate() {
+        guard let availableUpdate else { return }
+        NSWorkspace.shared.open(availableUpdate.url)
+        dismissPanel?()
+    }
+
+    /// Runs when the panel opens, so a Mac nobody's looking at never goes online for it.
+    private func checkForUpdatesIfDue(force: Bool = false) {
+        guard checksForUpdates, updateCheck == nil,
+              force || UpdateCheck.isDue(lastChecked: updates.lastChecked) else { return }
+        updates.lastChecked = Date()
+        updateCheck = Task {
+            defer { updateCheck = nil }
+            guard let found = try? await UpdateCheck.fetch(current: Self.version),
+                  !Task.isCancelled, checksForUpdates else { return }
+            updates.available = found
+            withMotion { availableUpdate = found }
+        }
     }
 
     /// First click on an app, Docker or ssh asks for confirmation; everything else stops right away.

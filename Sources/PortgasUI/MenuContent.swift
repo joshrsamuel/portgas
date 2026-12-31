@@ -151,32 +151,21 @@ struct PortsPage: View {
 struct SettingsPage: View {
     @Bindable var model: AppModel
 
-    private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            MenuRow(height: 36, action: { model.setLaunchAtLogin(!model.launchAtLogin) }) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Launch at Login")
-                    Text(model.launchNeedsApproval
-                         ? "Allow Portgas in System Settings › Login Items."
-                         : "Start Portgas when you log in to your Mac.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Toggle("Launch at Login", isOn: .constant(model.launchAtLogin))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
-                    .allowsHitTesting(false)
+            SettingToggle(title: "Launch at Login",
+                          subtitle: model.launchNeedsApproval
+                              ? "Allow Portgas in System Settings › Login Items."
+                              : "Start Portgas when you log in to your Mac.",
+                          isOn: model.launchAtLogin,
+                          value: model.launchNeedsApproval && !model.launchAtLogin ? "Waiting for approval in System Settings" : nil) {
+                model.setLaunchAtLogin(!model.launchAtLogin)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Launch at Login")
-            .accessibilityValue(model.launchAtLogin ? "On" : model.launchNeedsApproval ? "Waiting for approval in System Settings" : "Off")
-            .accessibilityAddTraits(.isToggle)
+            SettingToggle(title: "Check for Updates",
+                          subtitle: "Asks GitHub once a day for a new version.",
+                          isOn: model.checksForUpdates) {
+                model.setChecksForUpdates(!model.checksForUpdates)
+            }
 
             Divider()
                 .padding(.horizontal, Metrics.rowPadding)
@@ -189,17 +178,54 @@ struct SettingsPage: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Portgas").font(.system(size: 13, weight: .semibold))
-                    Text("Version \(version)")
+                    Text(model.availableUpdate.map { "Version \($0.version) is available" } ?? "Version \(AppModel.version)")
                         .font(.system(size: 11).monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .contentTransition(.opacity)
                 }
                 Spacer()
+                if model.availableUpdate != nil {
+                    CapsuleButton(title: "Download", prominent: true) { model.downloadUpdate() }
+                        .tip("Open the release on GitHub")
+                        .transition(.opacity)
+                }
                 CapsuleButton(title: "Quit") { NSApplication.shared.terminate(nil) }
                     .tip("Quit Portgas  ⌘Q")
             }
             .padding(.horizontal, Metrics.rowPadding)
             .frame(minHeight: 44)
         }
+    }
+}
+
+/// A setting with a short explanation under it and a switch. The whole row is the control.
+private struct SettingToggle: View {
+    let title: String
+    let subtitle: String
+    let isOn: Bool
+    /// What VoiceOver says instead of On or Off.
+    var value: String?
+    let action: () -> Void
+
+    var body: some View {
+        MenuRow(height: 36, action: action) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Toggle(title, isOn: .constant(isOn))
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .labelsHidden()
+                .allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value ?? (isOn ? "On" : "Off"))
+        .accessibilityAddTraits(.isToggle)
     }
 }
 

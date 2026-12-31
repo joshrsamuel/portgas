@@ -139,6 +139,12 @@ private struct PanelPreview: View {
     PanelPreview(model: AppModel(preview: PreviewData.all, tab: .settings))
 }
 
+#Preview("Settings · update available") {
+    PanelPreview(model: AppModel(
+        preview: PreviewData.all, tab: .settings,
+        availableUpdate: Release(version: "1.1.0", url: URL(string: "https://github.com/joshrsamuel/portgas/releases")!)))
+}
+
 #Preview("Settings · dark") {
     PanelPreview(model: AppModel(preview: PreviewData.all, tab: .settings))
         .preferredColorScheme(.dark)

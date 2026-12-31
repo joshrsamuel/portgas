@@ -33,8 +33,82 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var hiddenIdentities: Set<String> = []
     /// Identities the user chose to show even though they're hidden by default.
     public var shownIdentities: Set<String> = []
+    /// Identity → the icon colour the user picked.
+    public var iconColors: [String: IconColor] = [:]
+    /// Identity → the colour it was given automatically, the first time it was on screen.
+    /// Kept, so a server's colour never changes because another server started or stopped.
+    public var automaticColors: [String: IconColor] = [:]
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case nicknames, hiddenPorts, hiddenIdentities, shownIdentities, iconColors, automaticColors
+    }
+
+    /// Every field is optional, so preferences saved by an older version (or a newer one) still load.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        nicknames = try container.decodeIfPresent([String: String].self, forKey: .nicknames) ?? [:]
+        hiddenPorts = try container.decodeIfPresent(Set<UInt16>.self, forKey: .hiddenPorts) ?? []
+        hiddenIdentities = try container.decodeIfPresent(Set<String>.self, forKey: .hiddenIdentities) ?? []
+        shownIdentities = try container.decodeIfPresent(Set<String>.self, forKey: .shownIdentities) ?? []
+        // A colour this version doesn't know is dropped, rather than failing the whole load.
+        func colors(_ key: CodingKeys) throws -> [String: IconColor] {
+            let names = try container.decodeIfPresent([String: String].self, forKey: key) ?? [:]
+            return names.compactMapValues(IconColor.init(rawValue:))
+        }
+        iconColors = try colors(.iconColors)
+        automaticColors = try colors(.automaticColors)
+    }
+
+    // MARK: Migration
+
+    /// Older versions keyed a server in a repo's subfolder by that subfolder; now the whole repo is
+    /// one project. Moves those choices to the repo's key. If two subfolders disagree, the first seen wins.
+    public mutating func migrate(_ items: [PortItem]) {
+        for item in items {
+            guard let old = item.legacyIdentity, old != item.identity else { continue }
+            let new = item.identity
+            if let name = nicknames.removeValue(forKey: old), nicknames[new] == nil { nicknames[new] = name }
+            if let color = iconColors.removeValue(forKey: old), iconColors[new] == nil { iconColors[new] = color }
+            if let color = automaticColors.removeValue(forKey: old), automaticColors[new] == nil {
+                automaticColors[new] = color
+            }
+            if hiddenIdentities.remove(old) != nil { hiddenIdentities.insert(new) }
+            if shownIdentities.remove(old) != nil, !hiddenIdentities.contains(new) { shownIdentities.insert(new) }
+        }
+    }
+
+    // MARK: Colours
+
+    /// Only servers have a colour: an app shows its own icon.
+    public static func takesColor(_ item: PortItem) -> Bool { item.app == nil }
+
+    public func iconColor(for item: PortItem) -> IconColor {
+        iconColors[item.identity] ?? automaticColor(for: item)
+    }
+
+    /// What "Automatic" gives this item.
+    public func automaticColor(for item: PortItem) -> IconColor {
+        automaticColors[item.identity] ?? .hashed(item.identity)
+    }
+
+    /// `nil` goes back to the automatic colour.
+    public mutating func setIconColor(_ color: IconColor?, for item: PortItem) {
+        iconColors[item.identity] = color
+    }
+
+    /// Gives each visible server seen for the first time a colour no other visible server has, while
+    /// there are colours to spare. Servers that already have one keep it.
+    public mutating func assignColors(to items: [PortItem]) {
+        let onScreen = items.filter { Self.takesColor($0) && visibility(for: $0) == .visible }
+        var used = Set(onScreen.compactMap { iconColors[$0.identity] ?? automaticColors[$0.identity] })
+        for item in onScreen where iconColors[item.identity] == nil && automaticColors[item.identity] == nil {
+            let color = IconColor.automatic(for: item.identity, avoiding: used)
+            automaticColors[item.identity] = color
+            used.insert(color)
+        }
+    }
 
     // MARK: Names
 

@@ -131,8 +131,8 @@ private struct PanelPreview: View {
 #Preview("Stop states") {
     PanelPreview(model: AppModel(
         preview: PreviewData.all, prefs: PreviewData.prefs, copiedID: PreviewData.storefront.id,
-        stopStates: [PreviewData.checkout.port: .stopping, PreviewData.docker.port: .confirm,
-                     PreviewData.docs.port: .needsForce([])]))
+        stopStates: [AppModel.stopKey(PreviewData.checkout): .stopping, AppModel.stopKey(PreviewData.docker): .confirm,
+                     AppModel.stopKey(PreviewData.docs): .needsForce([])]))
 }
 
 #Preview("Settings") {

@@ -106,8 +106,53 @@ struct StopPlannerTests {
         #expect(StopPlanner.normalize(input) == expected)
     }
 
+    @Test func anInteractiveShellUnderAWrapperIsNeverStopped() {
+        // `poetry shell`, then `python app.py` typed into the shell it opened.
+        let poetry = node(90, 12, "poetry", args: ["/opt/homebrew/bin/python3", "/opt/homebrew/bin/poetry", "shell"])
+        let subshell = node(91, 90, "zsh", exe: "/bin/zsh", args: ["/bin/zsh", "-i"])
+        let server = node(92, 91, "python3", args: ["python3", "app.py"])
+        #expect(StopPlanner.plan(listener: 92, processes: [terminal, login, zsh, poetry, subshell, server]).map(\.pid) == [92])
+    }
+
+    @Test func aWrapperRunningOtherServersIsLeftRunning() {
+        // `pnpm -r dev`: web and api under one pnpm. Stopping web must not take api with it.
+        let pnpm = node(100, 12, "node", args: ["node", "/Users/me/Library/pnpm/pnpm.cjs", "-r", "dev"])
+        let webShell = node(101, 100, "sh", exe: "/bin/sh", args: ["sh", "-c", "vite"])
+        let web = node(102, 101, "node", args: ["node", "/Users/me/shop/apps/web/node_modules/.bin/vite"])
+        let apiShell = node(103, 100, "sh", exe: "/bin/sh", args: ["sh", "-c", "node src/index.js"])
+        let api = node(104, 103, "node", args: ["node", "src/index.js"])
+        let all = [terminal, login, zsh, pnpm, webShell, web, apiShell, api]
+        #expect(StopPlanner.plan(listener: 102, processes: all, otherServers: [104]).map(\.pid) == [102])
+        // Without knowing about api, it would climb to pnpm.
+        #expect(StopPlanner.plan(listener: 102, processes: all).first?.pid == 100)
+    }
+
+    @Test func serversInsideTheListenersOwnTreeDontStopTheClimb() {
+        // A dev server whose own worker listens on a second port: the wrapper above is still stopped.
+        let npm = node(110, 12, "node", args: ["npm run dev"])
+        let next = node(111, 110, "node", args: ["node", "/Users/me/shop/node_modules/.bin/next", "dev"])
+        let worker = node(112, 111, "node", args: ["node", "/Users/me/shop/node_modules/next/dist/server/lib/router-server.js"])
+        let plan = StopPlanner.plan(listener: 111, processes: [terminal, login, zsh, npm, next, worker], otherServers: [112])
+        #expect(plan.map(\.pid) == [110, 111, 112])
+    }
+
+    @Test(arguments: [
+        (["-zsh"], true),
+        (["zsh", "-l"], true),
+        (["bash", "--login", "-i"], true),
+        ([], true),
+        (["sh", "-c", "vite"], false),
+        (["zsh", "-lc", "npm run dev"], false),
+        (["bash", "./start.sh"], false),
+    ])
+    func tellsInteractiveShellsFromScripts(args: [String], interactive: Bool) {
+        let shell = ProcessNode(pid: 5, ppid: 1, uid: me, name: "zsh", executablePath: "/bin/zsh", arguments: args)
+        #expect(StopPlanner.isInteractiveShell(shell) == interactive)
+    }
+
     @Test func roles() {
-        #expect(StopPlanner.role(of: zsh) == .shell)
+        #expect(StopPlanner.role(of: zsh) == .protected)
+        #expect(StopPlanner.role(of: node(8, 1, "sh", exe: "/bin/sh", args: ["sh", "-c", "vite"])) == .shell)
         #expect(StopPlanner.role(of: terminal) == .protected)
         #expect(StopPlanner.role(of: node(5, 1, "tmux")) == .protected)
         #expect(StopPlanner.role(of: node(6, 1, "node", args: ["npm run dev"])) == .wrapper)

@@ -1,3 +1,5 @@
+import AppKit
+import PortgasCore
 import SwiftUI
 
 /// The icon for a server with no app of its own: lit and finished like a macOS app icon, but round,
@@ -5,27 +7,21 @@ import SwiftUI
 /// Light appearance: a pale tile in the identity's tone and a deep, tinted symbol.
 /// Dark appearance: a deep tile in the tone and a pale symbol tinted with it, like coloured metal.
 struct ServerIcon: View {
-    let identity: String
+    let color: IconColor
     let symbol: String
     var size: CGFloat = Metrics.iconSize
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let tone = Self.tone(for: identity)
+        let tone = color.tone
         let dark = scheme == .dark
         // A touch smaller than the square, so a disc carries the same visual weight as an app icon beside it.
         let tile = size * 0.92
         let shape = Circle()
-        let charcoal = RGB(red: 0.17, green: 0.17, blue: 0.18)
-
-        let tileFill = dark
-            ? [charcoal.mixed(with: tone, by: 0.42), RGB(red: 0.1, green: 0.1, blue: 0.11).mixed(with: tone, by: 0.28)]
-            : [tone.mixed(with: .white, by: 0.74), tone.mixed(with: .white, by: 0.52)]
-        let ink = dark
-            ? [tone.mixed(with: .white, by: 0.72), tone.mixed(with: .white, by: 0.38)]
-            : [tone.mixed(with: .black, by: contrast == .increased ? 0.6 : 0.4),
-               tone.mixed(with: .black, by: contrast == .increased ? 0.75 : 0.58)]
+        let disc = color.disc(dark: dark, increasedContrast: contrast == .increased)
+        let tileFill = disc.tile.map(\.color)
+        let ink = disc.ink.map(\.color)
         let glyph = Image(systemName: symbol).font(.system(size: tile * 0.46, weight: .semibold))
 
         ZStack {
@@ -53,29 +49,46 @@ struct ServerIcon: View {
         .shadow(color: .black.opacity(dark ? 0.35 : 0.12), radius: 1, y: 0.5)
         .frame(width: size, height: size)
     }
+}
+
+/// A disc's two gradients, top to bottom. Shared with the Color menu's swatches, so what you pick
+/// is what the icon turns into.
+struct DiscColors {
+    let tile: [RGB]
+    let ink: [RGB]
+}
+
+extension IconColor {
+    /// Light appearance: a pale tile in the tone and a deep, tinted symbol.
+    /// Dark appearance: a deep tile in the tone and a pale symbol tinted with it.
+    func disc(dark: Bool, increasedContrast: Bool) -> DiscColors {
+        let tone = self.tone
+        if dark {
+            let charcoal = RGB(red: 0.17, green: 0.17, blue: 0.18)
+            return DiscColors(
+                tile: [charcoal.blend(with: tone, by: 0.42), RGB(red: 0.1, green: 0.1, blue: 0.11).blend(with: tone, by: 0.28)],
+                ink: [tone.blend(with: .white, by: 0.72), tone.blend(with: .white, by: 0.38)])
+        }
+        return DiscColors(
+            tile: [tone.blend(with: .white, by: 0.74), tone.blend(with: .white, by: 0.52)],
+            ink: [tone.blend(with: .black, by: increasedContrast ? 0.6 : 0.4),
+                  tone.blend(with: .black, by: increasedContrast ? 0.75 : 0.58)])
+    }
 
     /// Nine colours after Apple Health's, a little lighter: seven of its hues, plus a yellow and a pink
-    /// in the same family to fill the widest gaps around the wheel. Each identity keeps its own on every
-    /// launch: FNV-1a, which (unlike Swift's `hashValue`) gives the same answer every launch.
-    static let palette: [UInt32] = [
-        0xAAD273, // green
-        0xF6CB5A, // yellow
-        0xF48D5F, // orange
-        0xF3707F, // red
-        0xF075B2, // pink
-        0xCF70E4, // magenta
-        0x8482F2, // indigo
-        0x5FA7F9, // blue
-        0x7BD3C8, // teal
-    ]
-
-    static func tone(for identity: String) -> RGB {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in identity.utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0000_0100_0000_01b3
+    /// in the same family to fill the widest gaps around the wheel.
+    var tone: RGB {
+        switch self {
+        case .green: RGB(hex: 0xAAD273)
+        case .yellow: RGB(hex: 0xF6CB5A)
+        case .orange: RGB(hex: 0xF48D5F)
+        case .red: RGB(hex: 0xF3707F)
+        case .pink: RGB(hex: 0xF075B2)
+        case .magenta: RGB(hex: 0xCF70E4)
+        case .indigo: RGB(hex: 0x8482F2)
+        case .blue: RGB(hex: 0x5FA7F9)
+        case .teal: RGB(hex: 0x7BD3C8)
         }
-        return RGB(hex: palette[Int(hash % UInt64(palette.count))])
     }
 }
 
@@ -99,8 +112,12 @@ struct RGB {
 
     var color: Color { Color(.sRGB, red: red, green: green, blue: blue) }
 
-    func mixed(with other: RGB, by amount: Double) -> Color {
-        Color(.sRGB, red: red + (other.red - red) * amount, green: green + (other.green - green) * amount,
-              blue: blue + (other.blue - blue) * amount)
+    func blend(with other: RGB, by amount: Double) -> RGB {
+        RGB(red: red + (other.red - red) * amount, green: green + (other.green - green) * amount,
+            blue: blue + (other.blue - blue) * amount)
     }
+
+    func mixed(with other: RGB, by amount: Double) -> Color { blend(with: other, by: amount).color }
+
+    var nsColor: NSColor { NSColor(srgbRed: red, green: green, blue: blue, alpha: 1) }
 }

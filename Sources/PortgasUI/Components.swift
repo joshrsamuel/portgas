@@ -96,6 +96,8 @@ struct MenuRow<Label: View>: View {
 /// An app's own icon, or for a server with no app, a lit disc with a symbol (see `ServerIcon`).
 struct ItemIcon: View {
     let item: PortItem
+    /// The server disc's colour; apps keep their own icon.
+    let color: IconColor
     var size: CGFloat = Metrics.iconSize
     /// Gray instead of accent: hidden, or on its way out.
     var muted = false
@@ -109,7 +111,7 @@ struct ItemIcon: View {
                     .frame(width: size, height: size)
                     .saturation(muted ? 0 : 1)
             } else {
-                ServerIcon(identity: item.identity, symbol: ItemIcon.symbol(for: item), size: size)
+                ServerIcon(color: color, symbol: ItemIcon.symbol(for: item), size: size)
                     .saturation(muted ? 0 : 1)
             }
         }
@@ -306,18 +308,6 @@ struct TabSwitcher: View {
         }
         .padding(2)
         .background(Capsule().fill(Color.primary.opacity(0.07)))
-    }
-}
-
-extension View {
-    /// An inset separator, like a menu's.
-    func separatorBelow() -> some View {
-        VStack(spacing: 0) {
-            self
-            Divider()
-                .padding(.horizontal, Metrics.rowPadding)
-                .padding(.vertical, 5)
-        }
     }
 }
 

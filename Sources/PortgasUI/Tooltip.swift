@@ -8,7 +8,8 @@ import SwiftUI
 
 extension View {
     /// A short tooltip, shown after the pointer rests on the view and hidden on click or when it leaves.
-    func tip(_ text: String) -> some View {
+    /// `nil` shows none.
+    func tip(_ text: String?) -> some View {
         modifier(Tip(text: text))
     }
 
@@ -57,7 +58,7 @@ private enum TipIDs {
 }
 
 private struct Tip: ViewModifier {
-    let text: String
+    let text: String?
     @Environment(\.tipEpoch) private var epoch
     @ViewState private var shown: Shown?
     @ViewState private var pending: Task<Void, Never>?
@@ -93,7 +94,7 @@ private struct Tip: ViewModifier {
                 shown = nil
             }
             .anchorPreference(key: TipKey.self, value: .bounds) { anchor in
-                guard let shown, shown.epoch == epoch else { return nil }
+                guard let text, let shown, shown.epoch == epoch else { return nil }
                 return TipRequest(id: shown.id, text: text, anchor: anchor)
             }
     }

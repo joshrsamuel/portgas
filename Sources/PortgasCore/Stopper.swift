@@ -3,12 +3,17 @@ import Foundation
 
 /// Sends the signals. Every signal re-checks that the pid is still the same process.
 public enum Stopper {
-    /// What Stop should signal for this item.
-    public static func targets(for item: PortItem) -> [StopTarget] {
-        guard let start = item.start ?? ProcessInspector.record(pid: item.pid)?.start else { return [] }
-        let owner = StopTarget(pid: item.pid, start: start)
-        // Apps and Docker: only the process that owns the port.
-        if item.category.needsStopConfirmation { return [owner] }
+    /// What Stop should signal for this item. `others` are the rest of the scan: a wrapper that runs
+    /// another of them is left alone.
+    public static func targets(for item: PortItem, among others: [PortItem] = []) -> [StopTarget] {
+        guard let current = ProcessInspector.record(pid: item.pid)?.start else { return [] }
+        // The row is stale and its pid now belongs to something else: stop nothing.
+        if let start = item.start, start != current { return [] }
+        let owner = StopTarget(pid: item.pid, start: current)
+        // Apps, Docker and ssh: only the process that owns the port.
+        if item.needsStopConfirmation { return [owner] }
+        let samePort = Set(others.filter { $0.port == item.port }.map(\.pid))
+        let otherServers = Set(others.filter { $0.port != item.port }.map(\.pid)).subtracting(samePort)
 
         let me = getuid()
         let nodes = ProcessInspector.allPIDs().compactMap { pid -> ProcessNode? in
@@ -20,7 +25,7 @@ public enum Stopper {
                 start: record.start
             )
         }
-        let plan = StopPlanner.plan(listener: item.pid, processes: nodes)
+        let plan = StopPlanner.plan(listener: item.pid, processes: nodes, otherServers: otherServers)
             .filter { $0.pid != getpid() }
             .map { StopTarget(pid: $0.pid, start: $0.start) }
         return plan.isEmpty ? [owner] : plan

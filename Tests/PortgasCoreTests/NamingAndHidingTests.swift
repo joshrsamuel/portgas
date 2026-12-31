@@ -160,6 +160,14 @@ struct ClassifierTests {
     }
 }
 
+@Suite("stop confirmation")
+struct StopConfirmationTests {
+    @Test func sshAsksFirstLikeAnApp() {
+        #expect(makeItem(port: 8080, name: "ssh", exe: "/usr/bin/ssh").needsStopConfirmation)
+        #expect(!makeItem(port: 3000).needsStopConfirmation)
+    }
+}
+
 @Suite("hiding")
 struct HidingTests {
     @Test func hideThisPortHidesOnlyThatPort() {
@@ -271,5 +279,182 @@ struct NamingTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(Data("not json".utf8), forKey: "preferences.v1")
         #expect(PreferencesStore(defaults: defaults).load() == Preferences())
+    }
+}
+
+@Suite("icon colours")
+struct IconColorTests {
+    @Test func automaticColourIsStable() {
+        // Pinned, so a change to the palette or the hash can't quietly recolour everyone's servers.
+        #expect(IconColor.hashed("dir:/Users/me/code/shop") == .blue)
+        #expect(IconColor.hashed("dir:/Users/me/code/blog") == .green)
+        #expect(IconColor.allCases.map(\.rawValue) ==
+            ["green", "yellow", "orange", "red", "pink", "magenta", "indigo", "blue", "teal"])
+    }
+
+    @Test func pickAndReset() {
+        var prefs = Preferences()
+        let item = makeItem(port: 3000, cwd: "/Users/me/code/shop")
+        let automatic = prefs.automaticColor(for: item)
+        #expect(prefs.iconColor(for: item) == automatic)
+        let other = IconColor.allCases.first { $0 != automatic }!
+        prefs.setIconColor(other, for: item)
+        #expect(prefs.iconColor(for: item) == other)
+        #expect(prefs.iconColors[item.identity] != nil)
+        prefs.setIconColor(nil, for: item)
+        #expect(prefs.iconColor(for: item) == automatic)
+        #expect(prefs.iconColors[item.identity] == nil)
+    }
+
+    @Test func colourFollowsTheServerToANewPort() {
+        var prefs = Preferences()
+        prefs.setIconColor(.teal, for: makeItem(port: 3000, cwd: "/Users/me/code/shop"))
+        #expect(prefs.iconColor(for: makeItem(port: 3002, pid: 4242, cwd: "/Users/me/code/shop")) == .teal)
+    }
+
+    @Test func colourSurvivesARestart() throws {
+        let suite = "portgas-tests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var prefs = Preferences()
+        prefs.setIconColor(.magenta, for: makeItem(port: 3000, cwd: "/Users/me/code/shop"))
+        PreferencesStore(defaults: defaults).save(prefs)
+        #expect(PreferencesStore(defaults: defaults).load() == prefs)
+    }
+
+    @Test func preferencesFromBeforeColoursStillLoad() throws {
+        let suite = "portgas-tests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let old = #"{"nicknames":{"dir:/Users/me/code/shop":"Storefront"},"hiddenPorts":[9229],"hiddenIdentities":[],"shownIdentities":[]}"#
+        defaults.set(Data(old.utf8), forKey: "preferences.v1")
+        let loaded = PreferencesStore(defaults: defaults).load()
+        #expect(loaded.nicknames["dir:/Users/me/code/shop"] == "Storefront")
+        #expect(loaded.hiddenPorts == [9229])
+        #expect(loaded.iconColors.isEmpty)
+    }
+
+    @Test func anUnknownColourIsDroppedNotFatal() throws {
+        let suite = "portgas-tests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let saved = #"{"nicknames":{"a":"A"},"iconColors":{"a":"chartreuse","b":"teal"}}"#
+        defaults.set(Data(saved.utf8), forKey: "preferences.v1")
+        let loaded = PreferencesStore(defaults: defaults).load()
+        #expect(loaded.nicknames == ["a": "A"])
+        #expect(loaded.iconColors == ["b": .teal])
+    }
+}
+
+let shopRepo = ["/Users/me/code/shop": GitInfo(root: "/Users/me/code/shop", branch: "main")]
+
+/// A server in a subfolder of the shop repo, as the scanner would see it.
+func shopItem(port: UInt16, pid: Int32 = 100, folder: String) -> PortItem {
+    makeItem(port: port, pid: pid, cwd: "/Users/me/code/shop/\(folder)",
+             gitRoots: ["/Users/me/code/shop/\(folder)": shopRepo["/Users/me/code/shop"]!])
+}
+
+@Suite("projects in a repo")
+struct RepoIdentityTests {
+    @Test func subfoldersOfARepoAreOneProject() {
+        let web = shopItem(port: 3000, folder: "apps/web")
+        let api = shopItem(port: 4000, pid: 7, folder: "apps/api")
+        #expect(web.identity == "dir:/Users/me/code/shop")
+        #expect(api.identity == web.identity)
+        #expect(web.legacyIdentity == "dir:/Users/me/code/shop/apps/web")
+    }
+
+    @Test func aServerAtTheRepoRootKeepsItsKey() {
+        let item = makeItem(port: 3000, cwd: "/Users/me/code/shop", gitRoots: shopRepo)
+        #expect(item.identity == "dir:/Users/me/code/shop")
+        #expect(item.legacyIdentity == nil)
+    }
+
+    @Test func choicesFromASubfolderMoveToTheRepo() {
+        var prefs = Preferences()
+        prefs.nicknames["dir:/Users/me/code/shop/apps/web"] = "Storefront"
+        prefs.iconColors["dir:/Users/me/code/shop/apps/web"] = .teal
+        prefs.hiddenIdentities.insert("dir:/Users/me/code/shop/apps/api")
+        let web = shopItem(port: 3000, folder: "apps/web")
+        let api = shopItem(port: 4000, pid: 7, folder: "apps/api")
+        prefs.migrate([web, api])
+        #expect(prefs.displayName(for: api) == "Storefront")
+        #expect(prefs.iconColor(for: api) == .teal)
+        #expect(prefs.visibility(for: web) == .hidden(.always))
+        #expect(prefs.nicknames.keys.sorted() == ["dir:/Users/me/code/shop"])
+    }
+
+    @Test func aChoiceAlreadyOnTheRepoWins() {
+        var prefs = Preferences()
+        prefs.nicknames["dir:/Users/me/code/shop"] = "Shop"
+        prefs.nicknames["dir:/Users/me/code/shop/apps/web"] = "Web"
+        prefs.migrate([shopItem(port: 3000, folder: "apps/web")])
+        #expect(prefs.nicknames == ["dir:/Users/me/code/shop": "Shop"])
+    }
+}
+
+@Suite("automatic colours")
+struct AutomaticColorTests {
+    @Test func aFreeHashedColourIsKept() {
+        #expect(IconColor.automatic(for: "dir:/Users/me/code/shop", avoiding: []) == .blue)
+        #expect(IconColor.automatic(for: "dir:/Users/me/code/shop", avoiding: [.red]) == .blue)
+    }
+
+    @Test func aTakenColourMovesFarAwayOnTheWheel() {
+        // Blue is taken, so not its neighbours indigo or teal: the colours furthest from it.
+        let picked = IconColor.automatic(for: "dir:/Users/me/code/shop", avoiding: [.blue])
+        #expect([.orange, .red].contains(picked))
+    }
+
+    @Test func onceEveryColourIsTakenTheHashedOneIsUsed() {
+        #expect(IconColor.automatic(for: "dir:/Users/me/code/shop", avoiding: Set(IconColor.allCases)) == .blue)
+    }
+
+    @Test func serversOnScreenNeverShareAColourWhileThereAreSpares() {
+        var prefs = Preferences()
+        let items = (0..<9).map { makeItem(port: UInt16(3000 + $0), pid: Int32($0), cwd: "/Users/me/code/p\($0)") }
+        prefs.assignColors(to: items)
+        #expect(Set(items.map { prefs.iconColor(for: $0) }).count == 9)
+    }
+
+    @Test func aColourNeverChangesBecauseAnotherServerStarted() {
+        var prefs = Preferences()
+        let shop = makeItem(port: 3000, cwd: "/Users/me/code/shop")
+        prefs.assignColors(to: [shop])
+        let before = prefs.iconColor(for: shop)
+        let other = makeItem(port: 4000, pid: 9, cwd: "/Users/me/code/blog")
+        prefs.assignColors(to: [other, shop])
+        #expect(prefs.iconColor(for: shop) == before)
+        #expect(prefs.iconColor(for: other) != before)
+    }
+
+    @Test func automaticGoesBackToTheAssignedColour() {
+        var prefs = Preferences()
+        let shop = makeItem(port: 3000, cwd: "/Users/me/code/shop")
+        prefs.assignColors(to: [shop])
+        let assigned = prefs.iconColor(for: shop)
+        prefs.setIconColor(.pink, for: shop)
+        prefs.setIconColor(nil, for: shop)
+        #expect(prefs.iconColor(for: shop) == assigned)
+    }
+
+    @Test func appsAndHiddenServersAreNotAssigned() {
+        var prefs = Preferences()
+        let app = makeItem(port: 1, exe: "/Applications/Spotify.app/Contents/MacOS/Spotify")
+        let hidden = makeItem(port: 9229, cwd: "/Users/me/code/shop")
+        prefs.hidePort(hidden)
+        prefs.assignColors(to: [app, hidden])
+        #expect(prefs.automaticColors.isEmpty)
+    }
+
+    @Test func assignedColoursSurviveARestart() throws {
+        let suite = "portgas-tests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var prefs = Preferences()
+        prefs.assignColors(to: [makeItem(port: 3000, cwd: "/Users/me/code/shop"),
+                                makeItem(port: 4000, pid: 9, cwd: "/Users/me/code/blog")])
+        PreferencesStore(defaults: defaults).save(prefs)
+        #expect(PreferencesStore(defaults: defaults).load() == prefs)
     }
 }

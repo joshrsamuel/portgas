@@ -11,7 +11,8 @@ A flame fruit and a number sit in your menu bar: how many of your servers are li
 - **Your servers, nothing else.** Every listening TCP port you own, with a name, the port and the git branch.
 - **Zero setup.** Apps (Spotify, Raycast, Discord…) and macOS services (AirPlay, rapportd) are hidden from the start. Dev servers, Docker and Homebrew services like Postgres and Redis are shown.
 - **Open** `http://localhost:<port>` by clicking its row, or **Copy URL** from the ••• or right-click menu.
-- **Rename** anything in place (••• or right-click › Rename; Return saves, Escape cancels). Names are tied to the project folder, so they follow a server to a new port. Clear the name to get the default back.
+- **Rename** anything in place (••• or right-click › Rename; Return saves, Escape or closing the panel cancels). Names are tied to the project (its git repo, else its folder), so they follow a server to a new port, and every server in one repo shares them. Clear the name to get the default back.
+- **Color** a server's icon (••• or right-click › Icon Color). Each new server is given a color no other server on screen has, while any are left, and keeps it. Pick one of nine colors, or Automatic to go back to the one it was given. Apps keep their own icon.
 - **Hide** a single port, or **Always hide** an app or project, even after it changes ports.
 - **N hidden**: nothing disappears silently. Expand it to see what's hidden and why, and show anything again.
 - **Stop** politely (SIGTERM). If it's still running after about 3 seconds, **Force Quit** appears. **Stop All**, next to the running count, stops every visible server after a second click.
@@ -50,9 +51,13 @@ There's no auto-updater. To update, pull and run `make install` again.
 
 There's no port-range filtering. Your choices always win over these defaults.
 
-**Stopping a dev server** also stops the `npm`/`pnpm`/`yarn`/`bun`/`nodemon`/`--watch` wrapper above it and everything below it, so it can't respawn. Portgas never stops the shell, terminal or editor you started it from.
+**Stopping a dev server** also stops the `npm`/`pnpm`/`yarn`/`bun`/`nodemon`/`--watch` wrapper above it and everything below it, so it can't respawn. A wrapper that also runs other servers (`pnpm -r dev` and the like) is left running, so stopping one app never stops its siblings. Portgas never stops the shell, terminal or editor you started it from.
 
-**Stopping an app or Docker** needs a second click, and stops only the process that owns the port.
+**Servers with workers** (gunicorn, puma, uvicorn `--reload`) show as one row, the process that owns the socket, and stopping it stops the workers too.
+
+**Stopping an app, Docker or an `ssh` tunnel** needs a second click, and stops only the process that owns the port.
+
+**Polling:** every 3 seconds while the panel is open, every 15 while it's closed, and not at all while the display sleeps or the screen is locked.
 
 **Force Quit** checks that each process is still the one it asked to stop (same pid and start time) before sending SIGKILL.
 

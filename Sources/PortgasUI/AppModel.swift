@@ -21,9 +21,14 @@ final class AppModel {
 
     private(set) var items: [PortItem] = []
     private(set) var hasLoaded = false
+    /// The last scan failed (lsof missing or not answering). The list shown is the last good one.
+    private(set) var scanFailed = false
     private(set) var launchAtLogin = LaunchAtLogin.isEnabled
-    /// Keyed by port so the state follows a server that a wrapper respawns.
-    private(set) var stopStates: [UInt16: StopState] = [:]
+    /// Launch at Login is waiting for the user to allow it in System Settings.
+    private(set) var launchNeedsApproval = LaunchAtLogin.needsApproval
+    /// Keyed by `stopKey`: port and project, so the state follows a server that a wrapper respawns,
+    /// and two servers on one port never share it.
+    private(set) var stopStates: [String: StopState] = [:]
     /// The header's Stop All is waiting for its second click.
     private(set) var confirmingStopAll = false
     /// Which Stop All confirmation is current, so an old timeout never cancels a newer one.
@@ -37,6 +42,10 @@ final class AppModel {
     var tab: Tab = .ports
     /// Bumped every time the panel opens, so the view can take keyboard focus again.
     private(set) var panelOpenCount = 0
+    /// Bumped when the arrow keys move the highlight, so the list scrolls to it (the pointer doesn't scroll).
+    private(set) var keyboardMoves = 0
+    /// When rows last came or went, so a click that lands on a row that just slid under the pointer is ignored.
+    private var rowsMovedAt: CFTimeInterval = 0
     /// Set by the status controller: closes the panel, as a menu closes after you pick something.
     var dismissPanel: (() -> Void)?
 
@@ -45,19 +54,25 @@ final class AppModel {
     }
 
     private let store: PreferencesStore
-    private var isRefreshing = false
+    private var scanTask: Task<Void, Never>?
+    private var loop: Task<Void, Never>?
+    private var panelOpen = false
+    /// The display is asleep, the screen is locked or another user is active: nobody can see the list.
+    private var paused = false
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
     init(store: PreferencesStore = PreferencesStore()) {
         self.store = store
         self.prefs = store.load()
-        Task { await self.refreshLoop() }
+        observePause()
+        restartLoop()
     }
 
     #if DEBUG
     /// Fixed sample data for Xcode Previews: never scans, never touches the user's preferences.
     init(preview items: [PortItem], prefs: Preferences = Preferences(), tab: Tab = .ports,
          showHidden: Bool = false, highlightedID: PortItem.ID? = nil, copiedID: PortItem.ID? = nil,
-         renamingID: PortItem.ID? = nil, stopStates: [UInt16: StopState] = [:], launchAtLogin: Bool = true) {
+         renamingID: PortItem.ID? = nil, stopStates: [String: StopState] = [:], launchAtLogin: Bool = true) {
         self.store = PreferencesStore(defaults: UserDefaults(suiteName: "app.portgas.previews")!)
         self.prefs = prefs
         self.items = items
@@ -110,42 +125,114 @@ final class AppModel {
 
     func name(_ item: PortItem) -> String { prefs.displayName(for: item) }
 
-    func stopState(_ item: PortItem) -> StopState? { stopStates[item.port] }
+    func iconColor(_ item: PortItem) -> IconColor { prefs.iconColor(for: item) }
+
+    static func stopKey(_ item: PortItem) -> String { "\(item.port) \(item.identity)" }
+
+    func stopState(_ item: PortItem) -> StopState? { stopStates[Self.stopKey(item)] }
 
     // MARK: Refresh
 
-    private func refreshLoop() async {
-        while !Task.isCancelled {
-            await refresh()
-            try? await Task.sleep(for: .seconds(3))
+    /// Every 3 seconds while the panel is open, every 15 while it's closed (only the menu bar count
+    /// shows then), and not at all while nobody can see the screen.
+    private func restartLoop() {
+        loop?.cancel()
+        loop = nil
+        guard !paused else { return }
+        loop = Task {
+            while !Task.isCancelled {
+                await refresh()
+                let open = panelOpen
+                try? await Task.sleep(for: .seconds(open ? 3 : 15), tolerance: .seconds(open ? 0.5 : 5))
+            }
         }
     }
 
-    func refresh() async {
-        guard !isRefreshing else { return }
-        isRefreshing = true
-        defer { isRefreshing = false }
-        let scanned = await Task.detached(priority: .utility) { PortScanner.scan() }.value
-        apply(scanned)
+    private func observePause() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        let distributed = DistributedNotificationCenter.default()
+        let events: [(NotificationCenter, Notification.Name, Bool)] = [
+            (workspace, NSWorkspace.screensDidSleepNotification, true),
+            (workspace, NSWorkspace.screensDidWakeNotification, false),
+            (workspace, NSWorkspace.sessionDidResignActiveNotification, true),
+            (workspace, NSWorkspace.sessionDidBecomeActiveNotification, false),
+            (distributed, Notification.Name("com.apple.screenIsLocked"), true),
+            (distributed, Notification.Name("com.apple.screenIsUnlocked"), false),
+        ]
+        for (center, name, pause) in events {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setPaused(pause) }
+            }
+            observers.append((center, token))
+        }
     }
 
-    /// Takes in a fresh scan.
-    func apply(_ scanned: [PortItem]) {
+    private func setPaused(_ pause: Bool) {
+        guard pause != paused else { return }
+        paused = pause
+        restartLoop()
+    }
+
+    /// Scans now. If a scan is already running, waits for it and scans again, so a caller that just
+    /// stopped something always sees the result; callers that arrive together share that second scan.
+    func refresh() async {
+        if let running = scanTask {
+            await running.value
+            if let newer = scanTask, newer != running {
+                await newer.value
+                return
+            }
+        }
+        let task = Task {
+            let scanned = await Task.detached(priority: .utility) { PortScanner.scan() }.value
+            apply(scanned)
+        }
+        scanTask = task
+        await task.value
+        if scanTask == task { scanTask = nil }
+    }
+
+    /// Takes in a fresh scan. `nil` means the scan failed: the last list stays, marked out of date.
+    func apply(_ result: [PortItem]?) {
+        guard let scanned = result else {
+            scanFailed = true
+            hasLoaded = true
+            return
+        }
+        scanFailed = false
         if scanned != items {
             // Rows that come and go animate; a field changing in place doesn't need to.
             let membershipChanged = scanned.map(\.id) != items.map(\.id)
+            if membershipChanged && hasLoaded { rowsMovedAt = CACurrentMediaTime() }
             withMotion(membershipChanged && hasLoaded) { items = scanned }
         }
+        // Both only write when something new turns up, so most refreshes don't save anything.
+        var updated = prefs
+        updated.migrate(scanned)
+        updated.assignColors(to: scanned)
+        if updated != prefs { prefs = updated }
         hasLoaded = true
         if let id = highlightedID, !visibleItems.contains(where: { $0.id == id }) { highlightedID = nil }
-        // A pending confirmation for a port that's gone is meaningless.
-        let ports = Set(scanned.map(\.port))
-        for (port, state) in stopStates where state == .confirm && !ports.contains(port) {
-            stopStates[port] = nil
+        // A rename whose row went away (a restart gives it a new pid) would otherwise hold the keyboard.
+        if let id = renamingID, !scanned.contains(where: { $0.id == id }) { renamingID = nil }
+        // A confirmation or a Force Quit for a server that's gone, or whose processes have all exited
+        // since, is meaningless. One still stopping settles itself.
+        let keys = Set(scanned.map(Self.stopKey))
+        for (key, state) in stopStates {
+            switch state {
+            case .confirm where !keys.contains(key):
+                stopStates[key] = nil
+            case .needsForce(let targets) where !keys.contains(key) || Stopper.survivors(of: targets).isEmpty:
+                withMotion { stopStates[key] = nil }
+            default:
+                break
+            }
         }
         if confirmingStopAll && visibleItems.isEmpty { withMotion { confirmingStopAll = false } }
-        launchAtLogin = LaunchAtLogin.isEnabled
     }
+
+    /// True just after rows came or went: a click now may have landed on a row that slid under the pointer.
+    var rowsJustMoved: Bool { CACurrentMediaTime() - rowsMovedAt < 0.4 }
 
     // MARK: Actions
 
@@ -154,17 +241,26 @@ final class AppModel {
         dismissPanel?()
     }
 
+    /// Scans at once, then every 3 seconds while open.
     func panelWillOpen() {
         tab = .ports
         panelOpenCount += 1
+        panelOpen = true
+        refreshLaunchAtLogin()
+        restartLoop()
     }
 
-    /// A rename in progress is left as it is, so reopening the panel picks it up where it was.
+    /// Closing cancels a rename in progress, as a menu forgets what you were doing in it.
     func panelDidClose() {
         highlightedID = nil
+        renamingID = nil
+        panelOpen = false
     }
 
-    func select(_ tab: Tab) { withMotion { self.tab = tab } }
+    func select(_ tab: Tab) {
+        renamingID = nil
+        withMotion { self.tab = tab }
+    }
 
     func copyURL(_ item: PortItem) {
         NSPasteboard.general.clearContents()
@@ -183,6 +279,7 @@ final class AppModel {
         let current = highlightedID.flatMap { ids.firstIndex(of: $0) }
         let next = current.map { min(max($0 + step, 0), ids.count - 1) } ?? (step > 0 ? 0 : ids.count - 1)
         highlightedID = ids[next]
+        keyboardMoves += 1
     }
 
     var highlightedItem: PortItem? {
@@ -201,6 +298,11 @@ final class AppModel {
 
     func cancelRename() { renamingID = nil }
 
+    /// `nil` goes back to the automatic colour.
+    func setIconColor(_ color: IconColor?, for item: PortItem) {
+        withMotion { prefs.setIconColor(color, for: item) }
+    }
+
     func hidePort(_ item: PortItem) { withMotion { prefs.hidePort(item) } }
 
     func alwaysHide(_ item: PortItem) { withMotion { prefs.alwaysHide(item) } }
@@ -211,20 +313,28 @@ final class AppModel {
 
     func toggleHidden() { withMotion { showHidden.toggle() } }
 
-    func setLaunchAtLogin(_ enabled: Bool) { launchAtLogin = LaunchAtLogin.set(enabled) }
+    func setLaunchAtLogin(_ enabled: Bool) {
+        LaunchAtLogin.set(enabled)
+        refreshLaunchAtLogin()
+    }
 
-    /// First click on an app or Docker asks for confirmation; everything else stops right away.
+    private func refreshLaunchAtLogin() {
+        launchAtLogin = LaunchAtLogin.isEnabled
+        launchNeedsApproval = LaunchAtLogin.needsApproval
+    }
+
+    /// First click on an app, Docker or ssh asks for confirmation; everything else stops right away.
     func stop(_ item: PortItem) {
-        let port = item.port
-        switch stopStates[port] {
-        case nil where item.category.needsStopConfirmation:
-            withMotion { stopStates[port] = .confirm }
+        let key = Self.stopKey(item)
+        switch stopStates[key] {
+        case nil where item.needsStopConfirmation:
+            withMotion { stopStates[key] = .confirm }
             Task {
                 try? await Task.sleep(for: .seconds(4))
-                if stopStates[port] == .confirm { withMotion(quick: true) { stopStates[port] = nil } }
+                if stopStates[key] == .confirm { withMotion(quick: true) { stopStates[key] = nil } }
             }
         case nil, .confirm?:
-            withMotion { stopStates[port] = .stopping }
+            withMotion { stopStates[key] = .stopping }
             Task { await performStop(item) }
         default:
             break
@@ -233,7 +343,7 @@ final class AppModel {
 
     /// Every visible server is already stopping, so Stop All has nothing left to do.
     var isStoppingAll: Bool {
-        !visibleItems.isEmpty && visibleItems.allSatisfy { stopStates[$0.port] == .stopping }
+        !visibleItems.isEmpty && visibleItems.allSatisfy { stopState($0) == .stopping }
     }
 
     /// The first click asks, the second stops every visible server at once, apps and Docker included,
@@ -250,11 +360,11 @@ final class AppModel {
             return
         }
         withMotion { confirmingStopAll = false }
-        var ports: Set<UInt16> = []
-        for item in visibleItems where ports.insert(item.port).inserted {
-            switch stopStates[item.port] {
+        var keys: Set<String> = []
+        for item in visibleItems where keys.insert(Self.stopKey(item)).inserted {
+            switch stopStates[Self.stopKey(item)] {
             case nil, .confirm?:
-                withMotion { stopStates[item.port] = .stopping }
+                withMotion { stopStates[Self.stopKey(item)] = .stopping }
                 Task { await performStop(item) }
             default:
                 break
@@ -263,26 +373,29 @@ final class AppModel {
     }
 
     func forceQuit(_ item: PortItem) {
-        guard case .needsForce(let targets)? = stopStates[item.port] else { return }
-        stopStates[item.port] = .stopping
+        let key = Self.stopKey(item)
+        guard case .needsForce(let targets)? = stopStates[key] else { return }
+        stopStates[key] = .stopping
         Task {
             await Task.detached { Stopper.forceQuit(targets) }.value
             let survivors = await waitForExit(targets, timeout: .seconds(1))
-            withMotion { stopStates[item.port] = survivors.isEmpty ? nil : .needsForce(survivors) }
+            withMotion { stopStates[key] = survivors.isEmpty ? nil : .needsForce(survivors) }
             await refresh()
         }
     }
 
     private func performStop(_ item: PortItem) async {
+        let key = Self.stopKey(item)
+        let others = items
         let targets = await Task.detached { () -> [StopTarget] in
-            let targets = Stopper.targets(for: item)
+            let targets = Stopper.targets(for: item, among: others)
             Stopper.terminate(targets)
             return targets
         }.value
         let survivors = await waitForExit(targets, timeout: .seconds(3))
         await refresh()
-        let portStillOpen = items.contains { $0.port == item.port }
-        withMotion { stopStates[item.port] = (survivors.isEmpty || !portStillOpen) ? nil : .needsForce(survivors) }
+        let stillListening = items.contains { Self.stopKey($0) == key }
+        withMotion { stopStates[key] = (survivors.isEmpty || !stillListening) ? nil : .needsForce(survivors) }
     }
 
     /// Polls until every target has exited or the timeout passes. Returns the ones still running.

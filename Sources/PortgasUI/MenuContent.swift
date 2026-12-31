@@ -247,6 +247,8 @@ struct HiddenSection: View {
                     .font(.system(size: 12).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .contentTransition(.numericText())
+                    // Moves with its row when servers above come or go; without it the number jumps ahead.
+                    .geometryGroup()
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)

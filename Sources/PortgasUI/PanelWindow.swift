@@ -79,12 +79,14 @@ final class PanelWindow: NSPanel {
                       width: frame.width - room.left - room.right, height: frame.height - room.top - room.bottom)
     }
 
-    /// Hangs the panel 6 points under `anchor` (its menu bar item), left edges aligned, kept on screen.
+    /// Hangs the panel 6 points under `anchor` (its menu bar item) the way a menu bar menu hangs: left
+    /// edges aligned, or right edges when that would run off the screen, and kept on screen either way.
     /// The top edge never moves; a height change follows the content's spring frame by frame.
     func hang(under anchor: NSRect, on screen: NSScreen?, animated: Bool) {
         let size = contentSize
         var x = anchor.minX
         if let visible = screen?.visibleFrame {
+            if x + size.width > visible.maxX - 8 { x = anchor.maxX - size.width }
             x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
         }
         let target = NSRect(x: x, y: anchor.minY - 6 - size.height, width: size.width, height: size.height)

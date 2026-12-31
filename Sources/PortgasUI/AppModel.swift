@@ -270,10 +270,11 @@ final class AppModel {
         checkForUpdatesIfDue()
     }
 
-    /// Closing cancels a rename in progress, as a menu forgets what you were doing in it.
+    /// Closing cancels a rename or a confirmation in progress, as a menu forgets what you were doing in it.
     func panelDidClose() {
         highlightedID = nil
         renamingID = nil
+        stopStates = stopStates.filter { $0.value != .confirm }
         panelOpen = false
     }
 
@@ -384,17 +385,20 @@ final class AppModel {
         let key = Self.stopKey(item)
         switch stopStates[key] {
         case nil where item.needsStopConfirmation:
+            // The row asks in place, with Cancel beside the button, so it waits for an answer.
             withMotion { stopStates[key] = .confirm }
-            Task {
-                try? await Task.sleep(for: .seconds(4))
-                if stopStates[key] == .confirm { withMotion(quick: true) { stopStates[key] = nil } }
-            }
         case nil, .confirm?:
             withMotion { stopStates[key] = .stopping }
             Task { await performStop(item) }
         default:
             break
         }
+    }
+
+    /// Cancel on a row's confirmation.
+    func cancelStop(_ item: PortItem) {
+        let key = Self.stopKey(item)
+        if stopStates[key] == .confirm { withMotion { stopStates[key] = nil } }
     }
 
     /// Every visible server is already stopping, so Stop All has nothing left to do.

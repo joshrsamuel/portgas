@@ -18,6 +18,11 @@ struct PortRow: View {
     private var isHighlighted: Bool { model.highlightedID == item.id && !isRenaming }
     private var stopState: AppModel.StopState? { model.stopState(item) }
     private var isStopping: Bool { stopState == .stopping }
+    private var isConfirming: Bool { stopState == .confirm }
+    /// An app is quit; anything else that asks first (Docker, ssh) is stopped.
+    private var stopVerb: String { item.app != nil ? "Quit" : "Stop" }
+    /// Cancel and Quit side by side, with the gap between them.
+    private static let confirmControls: CGFloat = 106
 
     var body: some View {
         HStack(spacing: 10) {
@@ -31,6 +36,12 @@ struct PortRow: View {
                         // In step with the controls coming in over it.
                         .animation(Motion.easeOut(isHighlighted ? 0.15 : 0.1), value: isHighlighted))
             }
+            // Asking before a stop, the row's text turns into the question, with a light blur so the
+            // two read as one line changing rather than two overlapping.
+            .opacity(isConfirming ? 0 : 1)
+            .blur(radius: isConfirming ? 2 : 0)
+            .overlay(alignment: .leading) { confirmation }
+            .animation(Motion.easeOut(0.2), value: isConfirming)
             .frame(maxWidth: .infinity, alignment: .leading)
             .allowsHitTesting(isRenaming)
         }
@@ -111,6 +122,22 @@ struct PortRow: View {
             }
     }
 
+    /// "Quit Discord?" in the row itself, while Cancel and Quit wait at its edge.
+    private var confirmation: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text("\(stopVerb) \(name)?")
+                .truncationMode(.middle)
+            Text(item.app != nil ? "Unsaved work may be lost." : "It isn't a dev server.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .padding(.trailing, Self.confirmControls + 6)
+        .opacity(isConfirming ? 1 : 0)
+        .blur(radius: isConfirming ? 0 : 2)
+        .accessibilityHidden(true)
+    }
+
     @ViewBuilder private var subtitle: some View {
         Group {
             if let branch = item.branch {
@@ -144,15 +171,17 @@ struct PortRow: View {
         Group {
             switch stopState {
             case .confirm?:
-                // iOS's delete pattern: the control turns into a red confirmation in place.
-                CapsuleButton(title: "Stop", prominent: true) { if !model.rowsJustMoved { model.stop(item) } }
-                    .tip("Click again to stop")
-                    .accessibilityLabel("Confirm stopping \(name)")
-                    .transition(ControlSwap())
+                HStack(spacing: 4) {
+                    CapsuleButton(title: "Cancel") { model.cancelStop(item) }
+                        .accessibilityLabel("Keep \(name) running")
+                    CapsuleButton(title: stopVerb, prominent: true) { if !model.rowsJustMoved { model.stop(item) } }
+                        .accessibilityLabel("\(stopVerb) \(name)")
+                }
+                .transition(ControlSwap())
             case .stopping?:
-                ProgressView()
-                    .controlSize(.small)
+                RingSpinner()
                     .tip("Stopping")
+                    .accessibilityLabel("Stopping")
                     .transition(ControlSwap())
             case .needsForce?:
                 CapsuleButton(title: "Force Quit", prominent: true) { if !model.rowsJustMoved { model.forceQuit(item) } }
@@ -177,7 +206,7 @@ struct PortRow: View {
     /// How much of the subtitle's trailing edge the floating controls cover.
     private var coveredWidth: CGFloat {
         switch stopState {
-        case .confirm?: 48
+        case .confirm?: Self.confirmControls
         case .stopping?: 20
         case .needsForce?: 76
         case nil: isHighlighted ? Metrics.rowControls : 0

@@ -1,88 +1,51 @@
 # Portgas
 
-A free, native macOS menu bar app for seeing and managing local ports.
+Your local servers, named your way.
 
-**Only the ports I care about, named my way.**
+A tiny native menu bar app that shows the dev servers running on your Mac, and nothing else.
 
-A flame fruit and a number sit in your menu bar: how many of your servers are listening right now. Click it to see them, open them, name them, hide the noise and stop what you're done with.
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/demo-still-dark.webp">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/demo-still-light.webp">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/demo-compact-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/demo-compact-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo-wide-dark.webp">
+  <img src="docs/demo-wide-light.webp" width="880" alt="Portgas open in the menu bar beside a terminal. A server is renamed Shop and given an orange icon. It restarts on port 4000 and keeps both. Stop ends it and the pnpm process above it, and the shell gets its prompt back.">
+</picture>
 
-## Features
+## What it does
 
-- **Your servers, nothing else.** Every listening TCP port you own, with a name, the port and the git branch.
-- **Zero setup.** Apps (Spotify, Raycast, Discord…) and macOS services (AirPlay, rapportd) are hidden from the start. Dev servers, Docker and Homebrew services like Postgres and Redis are shown.
-- **Open** `http://localhost:<port>` by clicking its row, or **Copy URL** from the ••• or right-click menu.
-- **Rename** anything in place (••• or right-click › Rename; Return saves, Escape or closing the panel cancels). Names are tied to the project (its git repo, else its folder), so they follow a server to a new port, and every server in one repo shares them. Clear the name to get the default back.
-- **Color** a server's icon (••• or right-click › Icon Color). Each new server is given a color no other server on screen has, while any are left, and keeps it. Pick one of nine colors, or Automatic to go back to the one it was given. Apps keep their own icon.
-- **Hide** a single port, or **Always hide** an app or project, even after it changes ports.
-- **N hidden**: nothing disappears silently. Expand it to see what's hidden and why, and show anything again.
-- **Stop** politely (SIGTERM). If it's still running after about 3 seconds, **Force Quit** appears. **Stop All**, next to the running count, stops every visible server after a second click.
-- **Settings tab:** Launch at Login, the version, and Quit.
-- **Keyboard:** ↑ ↓ to move, ↩ to open, ⌘C to copy the URL, ⌘⌫ to stop, ⌘1 / ⌘, to switch tabs, ⌘Q to quit, Esc to close.
-
-The panel has continuous rounded corners and uses Liquid Glass on macOS 26 and later; on macOS 14 and 15, the standard popover material.
+- **Only your servers.** Every port you're listening on, with its project, git branch and port. Apps and macOS services are hidden from the start; you can show them again.
+- **Open or copy** `localhost:<port>` in one click.
+- **Rename and color** a server. It keeps both when it restarts on a new port.
+- **Stop** a server along with the `npm`/`pnpm`/`yarn` process above it, so it can't respawn. Never your shell, terminal or editor.
+- **Keyboard first:** ↑ ↓, ↩ to open, ⌘C to copy, ⌘⌫ to stop.
 
 ## Download
 
-Requires macOS 14 or later, on Apple Silicon or Intel.
+Requires macOS 14 (Sonoma) or later.
 
-1. Download `Portgas-<version>.dmg` from [Releases](https://github.com/joshrsamuel/portgas/releases/latest) and drag Portgas into Applications.
-2. Open it. Portgas isn't notarized yet, so the first time macOS says it can't check the app for malware. Click **Done**, go to **System Settings › Privacy & Security**, click **Open Anyway** next to Portgas and confirm. After that it opens normally.
+1. Download the DMG from [Releases](https://github.com/joshrsamuel/portgas/releases/latest) and drag Portgas into Applications.
+2. Open Portgas. It isn't notarized yet, so the first time you open it, go to **System Settings › Privacy & Security** and click **Open Anyway**.
 
-To check the download: `shasum -a 256 -c Portgas-<version>.dmg.sha256` in the folder you downloaded both files to.
-
-There's no auto-updater yet. To update, download the new release and replace the app.
+When a new version is out, Settings shows a Download button. Portgas asks GitHub once a day, only when you open it, and sends nothing else. Turn it off in Settings.
 
 ## Build from source
 
-Requires Apple's command-line tools (`xcode-select --install`) or Xcode.
-
 ```sh
-make
+git clone https://github.com/joshrsamuel/portgas.git
+cd portgas
+make install
 ```
 
-This builds and signs `build/Portgas.app`. Drag it into Applications, or run `make install` to copy it there. It has an ad-hoc signature. Apps you build yourself open normally, because macOS only checks files that were downloaded.
-
-`make test` runs the tests. `make dmg` builds `build/Portgas.dmg`: the app, an Applications link and the flame background. It installs `dmgbuild` into `build/` the first time. `make release` also writes `build/Portgas-<version>.dmg` and its `.sha256`, the two files to attach to a GitHub release. The layout lives in `dmg/settings.py`, the artwork in `dmg/background-source.png`.
-
-## How it decides
-
-**Default name:** the git repo folder, else the app's name, else the working folder, else the process name.
-
-**What's shown by default:**
-
-| Shown | Hidden |
-| --- | --- |
-| Command-line servers (node, python, ruby, Go, Rust…) | Apps and their helpers (anything in an `.app`, or launched straight from one with no shell in between) |
-| Homebrew services (Postgres, Redis…) | macOS services (`/System`, `/usr/libexec`, `/usr/sbin`) |
-| Docker, OrbStack, Rancher Desktop, Podman Desktop, Postgres.app, DBngin, Herd, MAMP, Local | |
-
-There's no port-range filtering. Your choices always win over these defaults.
-
-**Stopping a dev server** also stops the `npm`/`pnpm`/`yarn`/`bun`/`nodemon`/`--watch` wrapper above it and everything below it, so it can't respawn. A wrapper that also runs other servers (`pnpm -r dev` and the like) is left running, so stopping one app never stops its siblings. Portgas never stops the shell, terminal or editor you started it from.
-
-**Servers with workers** (gunicorn, puma, uvicorn `--reload`) show as one row, the process that owns the socket, and stopping it stops the workers too.
-
-**Stopping an app, Docker or an `ssh` tunnel** needs a second click, and stops only the process that owns the port.
-
-**Polling:** every 3 seconds while the panel is open, every 15 while it's closed, and not at all while the display sleeps or the screen is locked.
-
-**Force Quit** checks that each process is still the one it asked to stop (same pid and start time) before sending SIGKILL.
-
-## Development
-
-```sh
-make test   # unit tests: parsing, naming, hiding, stop planning
-make run    # build and open
-```
-
-Swift and SwiftUI, no third-party dependencies. `Sources/PortgasCore` holds everything that can be tested without a UI; `Sources/PortgasUI` is the status item, panel and views (with Xcode Previews in `Previews.swift`); `Sources/Portgas` is only the entry point.
+Requires Xcode or the command-line tools (`xcode-select --install`). `make test` runs the tests; `make release` builds the DMG.
 
 ## Credits
 
-Inspired by [Port Menu](https://github.com/wieandteduard/port-menu) by [wieandteduard](https://github.com/wieandteduard) (MIT, per its README). Port Menu was used as a reference for what to build; Portgas is written from scratch and contains none of its code.
+Inspired by [Port Menu](https://github.com/wieandteduard/port-menu) by [wieandteduard](https://github.com/wieandteduard). Portgas is written from scratch and contains none of its code.
 
-Portgas is an unofficial fan project, named for and drawn after the Flame-Flame Fruit from One Piece. It has no affiliation with One Piece, Eiichiro Oda, Shueisha or Toei Animation.
+An unofficial fan project named for the Flame-Flame Fruit from One Piece, with no affiliation with Eiichiro Oda, Shueisha or Toei Animation.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT

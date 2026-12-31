@@ -229,6 +229,32 @@ struct CapsuleStyle: ButtonStyle {
     }
 }
 
+/// Stopping: a short arc running round a faint ring, in the secondary text colour, so it sits on the
+/// glass over any wallpaper (the system spinner's grey spokes muddy on colour).
+struct RingSpinner: View {
+    var size: CGFloat = 16
+    var lineWidth: CGFloat = 2
+    /// How much of the ring the arc covers.
+    var arc: CGFloat = 0.3
+    /// Seconds per turn.
+    var period: Double = 0.8
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let turns = context.date.timeIntervalSinceReferenceDate / period
+            let ring = Circle().inset(by: lineWidth / 2)
+            ZStack {
+                ring.stroke(lineWidth: lineWidth).opacity(0.15)
+                ring.trim(from: 0, to: arc)
+                    .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(turns.truncatingRemainder(dividingBy: 1) * 360))
+            }
+        }
+        .foregroundStyle(.secondary)
+        .frame(width: size, height: size)
+    }
+}
+
 /// A small round icon button, quiet until hovered, styled like `CapsuleButton`.
 struct IconButton: View {
     let systemImage: String

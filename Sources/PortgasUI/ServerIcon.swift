@@ -27,7 +27,7 @@ struct ServerIcon: View {
         ZStack {
             shape.fill(LinearGradient(colors: tileFill, startPoint: .top, endPoint: .bottom))
             // A lit top edge fading out down the sides.
-            shape.strokeBorder(LinearGradient(colors: [.white.opacity(dark ? 0.22 : 0.9), .white.opacity(0)],
+            shape.strokeBorder(LinearGradient(colors: [.white.opacity(dark ? 0.22 : 0.25), .white.opacity(0)],
                                               startPoint: .top, endPoint: .center),
                                lineWidth: 0.75)
             glyph
@@ -46,7 +46,7 @@ struct ServerIcon: View {
         }
         .frame(width: tile, height: tile)
         .overlay { shape.strokeBorder(Color.black.opacity(dark ? 0.5 : 0.06), lineWidth: 0.5) }
-        .shadow(color: .black.opacity(dark ? 0.35 : 0.12), radius: 1, y: 0.5)
+        .shadow(color: .black.opacity(dark ? 0.2 : 0.12), radius: 1, y: 0.5)
         .frame(width: size, height: size)
     }
 }
@@ -76,18 +76,19 @@ extension IconColor {
     }
 
     /// Nine colours after Apple Health's, a little lighter: seven of its hues, plus a yellow and a pink
-    /// in the same family to fill the widest gaps around the wheel.
+    /// in the same family to fill the widest gaps around the wheel. Chroma raised 20% in OKLCH, so each
+    /// hue gains the same perceived saturation.
     var tone: RGB {
         switch self {
-        case .green: RGB(hex: 0xAAD273)
-        case .yellow: RGB(hex: 0xF6CB5A)
-        case .orange: RGB(hex: 0xF48D5F)
-        case .red: RGB(hex: 0xF3707F)
-        case .pink: RGB(hex: 0xF075B2)
-        case .magenta: RGB(hex: 0xCF70E4)
-        case .indigo: RGB(hex: 0x8482F2)
-        case .blue: RGB(hex: 0x5FA7F9)
-        case .teal: RGB(hex: 0x7BD3C8)
+        case .green: RGB(hex: 0xA5D55E)
+        case .yellow: RGB(hex: 0xFDC92C)
+        case .orange: RGB(hex: 0xFF844A)
+        case .red: RGB(hex: 0xFF6178)
+        case .pink: RGB(hex: 0xFC67B4)
+        case .magenta: RGB(hex: 0xD862F1)
+        case .indigo: RGB(hex: 0x837CFF)
+        case .blue: RGB(hex: 0x4CA6FF)
+        case .teal: RGB(hex: 0x67D6CA)
         }
     }
 }

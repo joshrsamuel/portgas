@@ -21,21 +21,28 @@ A flame fruit and a number sit in your menu bar: how many of your servers are li
 
 The panel has continuous rounded corners and uses Liquid Glass on macOS 26 and later; on macOS 14 and 15, the standard popover material.
 
-## Install
+## Download
 
-Requires macOS 14 or later and Apple's command-line tools (`xcode-select --install`) or Xcode.
+Requires macOS 14 or later, on Apple Silicon or Intel.
+
+1. Download `Portgas-<version>.dmg` from [Releases](https://github.com/joshrsamuel/portgas/releases/latest) and drag Portgas into Applications.
+2. Open it. Portgas isn't notarized yet, so the first time macOS says it can't check the app for malware. Click **Done**, go to **System Settings › Privacy & Security**, click **Open Anyway** next to Portgas and confirm. After that it opens normally.
+
+To check the download: `shasum -a 256 -c Portgas-<version>.dmg.sha256` in the folder you downloaded both files to.
+
+There's no auto-updater yet. To update, download the new release and replace the app.
+
+## Build from source
+
+Requires Apple's command-line tools (`xcode-select --install`) or Xcode.
 
 ```sh
 make
 ```
 
-This builds and signs `build/Portgas.app`. Drag it into Applications, or run `make install` to copy it there.
+This builds and signs `build/Portgas.app`. Drag it into Applications, or run `make install` to copy it there. It has an ad-hoc signature. Apps you build yourself open normally, because macOS only checks files that were downloaded.
 
-Portgas is signed to run locally (an ad-hoc signature) and isn't notarized. Apps you build yourself open normally. **If you share a build**, macOS blocks its first launch on the other Mac: open it once, then go to **System Settings › Privacy & Security** and click **Open Anyway**.
-
-`make dmg` builds `build/Portgas.dmg`: the app, an Applications link and the flame background. It installs `dmgbuild` into `build/` the first time. `make release` also writes `build/Portgas-<version>.dmg` and its `.sha256`, the two files to attach to a GitHub release. The layout lives in `dmg/settings.py`, the artwork in `dmg/background-source.png`.
-
-There's no auto-updater. To update, pull and run `make install` again.
+`make test` runs the tests. `make dmg` builds `build/Portgas.dmg`: the app, an Applications link and the flame background. It installs `dmgbuild` into `build/` the first time. `make release` also writes `build/Portgas-<version>.dmg` and its `.sha256`, the two files to attach to a GitHub release. The layout lives in `dmg/settings.py`, the artwork in `dmg/background-source.png`.
 
 ## How it decides
 

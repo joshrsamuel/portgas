@@ -131,12 +131,18 @@ private struct PanelPreview: View {
 #Preview("Stop states") {
     PanelPreview(model: AppModel(
         preview: PreviewData.all, prefs: PreviewData.prefs, copiedID: PreviewData.storefront.id,
-        stopStates: [PreviewData.checkout.port: .stopping, PreviewData.docker.port: .confirm,
-                     PreviewData.docs.port: .needsForce([])]))
+        stopStates: [AppModel.stopKey(PreviewData.checkout): .stopping, AppModel.stopKey(PreviewData.docker): .confirm,
+                     AppModel.stopKey(PreviewData.docs): .needsForce([])]))
 }
 
 #Preview("Settings") {
     PanelPreview(model: AppModel(preview: PreviewData.all, tab: .settings))
+}
+
+#Preview("Settings · update available") {
+    PanelPreview(model: AppModel(
+        preview: PreviewData.all, tab: .settings,
+        availableUpdate: Release(version: "1.1.0", url: URL(string: "https://github.com/joshrsamuel/portgas/releases")!)))
 }
 
 #Preview("Settings · dark") {

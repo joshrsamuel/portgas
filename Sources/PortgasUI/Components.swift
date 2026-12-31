@@ -96,6 +96,8 @@ struct MenuRow<Label: View>: View {
 /// An app's own icon, or for a server with no app, a lit disc with a symbol (see `ServerIcon`).
 struct ItemIcon: View {
     let item: PortItem
+    /// The server disc's colour; apps keep their own icon.
+    let color: IconColor
     var size: CGFloat = Metrics.iconSize
     /// Gray instead of accent: hidden, or on its way out.
     var muted = false
@@ -109,7 +111,7 @@ struct ItemIcon: View {
                     .frame(width: size, height: size)
                     .saturation(muted ? 0 : 1)
             } else {
-                ServerIcon(identity: item.identity, symbol: ItemIcon.symbol(for: item), size: size)
+                ServerIcon(color: color, symbol: ItemIcon.symbol(for: item), size: size)
                     .saturation(muted ? 0 : 1)
             }
         }
@@ -284,10 +286,21 @@ struct TabSwitcher: View {
         HStack(spacing: 2) {
             ForEach(AppModel.Tab.allCases) { tab in
                 let selected = model.tab == tab
+                // A dot on Settings while an update is waiting there, like a badge on a menu item.
+                let badged = tab == .settings && model.availableUpdate != nil
                 Button { model.select(tab) } label: {
                     Text(tab.rawValue)
                         .font(.system(size: 12, weight: selected ? .semibold : .medium))
                         .foregroundStyle(selected ? .primary : .secondary)
+                        .overlay(alignment: .topTrailing) {
+                            if badged {
+                                Circle()
+                                    .fill(Color.accentColor)
+                                    .frame(width: 5, height: 5)
+                                    .offset(x: 6, y: -1)
+                                    .transition(.opacity)
+                            }
+                        }
                         .padding(.horizontal, 12)
                         .frame(height: 24)
                         .background {
@@ -302,22 +315,11 @@ struct TabSwitcher: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
+                .accessibilityValue(badged ? "Update available" : "")
             }
         }
         .padding(2)
         .background(Capsule().fill(Color.primary.opacity(0.07)))
-    }
-}
-
-extension View {
-    /// An inset separator, like a menu's.
-    func separatorBelow() -> some View {
-        VStack(spacing: 0) {
-            self
-            Divider()
-                .padding(.horizontal, Metrics.rowPadding)
-                .padding(.vertical, 5)
-        }
     }
 }
 

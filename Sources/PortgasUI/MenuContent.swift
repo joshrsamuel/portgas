@@ -40,12 +40,14 @@ struct MenuContent: View {
         HStack {
             TabSwitcher(model: model)
             Spacer()
-            if model.tab == .ports {
+            // Nothing until the first scan is in, so it never says "Nothing running" while it's still looking.
+            if model.tab == .ports && model.hasLoaded {
                 HStack(spacing: 8) {
                     Text(summary)
                         .font(.system(size: 12).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .contentTransition(.numericText())
+                        .tip(model.scanFailed ? "lsof didn't answer. Trying again." : nil)
                     if model.visiblePortCount > 0 {
                         StopAllButton(model: model)
                             .transition(.opacity)
@@ -62,7 +64,8 @@ struct MenuContent: View {
     }
 
     private var summary: String {
-        switch model.visiblePortCount {
+        if model.scanFailed { return "Out of date" }
+        return switch model.visiblePortCount {
         case 0: "Nothing running"
         case 1: "1 running"
         case let count: "\(count) running"
@@ -123,9 +126,10 @@ struct PortsPage: View {
         let items = model.visibleItems
         VStack(spacing: 0) {
             if model.hasLoaded && items.isEmpty {
-                EmptyState()
+                EmptyState(failed: model.scanFailed)
             } else {
-                Scrolling(count: items.count, rowHeight: 44, maxRows: 8) {
+                Scrolling(count: items.count, rowHeight: 44, maxRows: 8,
+                          scrollTarget: model.highlightedID, scrollTrigger: model.keyboardMoves) {
                     ForEach(items) { item in
                         PortRow(item: item, model: model)
                             .transition(RowFold())
@@ -147,30 +151,21 @@ struct PortsPage: View {
 struct SettingsPage: View {
     @Bindable var model: AppModel
 
-    private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            MenuRow(height: 36, action: { model.setLaunchAtLogin(!model.launchAtLogin) }) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Launch at Login")
-                    Text("Start Portgas when you log in to your Mac.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Toggle("Launch at Login", isOn: .constant(model.launchAtLogin))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
-                    .allowsHitTesting(false)
+            SettingToggle(title: "Launch at Login",
+                          subtitle: model.launchNeedsApproval
+                              ? "Allow Portgas in System Settings › Login Items."
+                              : "Start Portgas when you log in to your Mac.",
+                          isOn: model.launchAtLogin,
+                          value: model.launchNeedsApproval && !model.launchAtLogin ? "Waiting for approval in System Settings" : nil) {
+                model.setLaunchAtLogin(!model.launchAtLogin)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Launch at Login")
-            .accessibilityValue(model.launchAtLogin ? "On" : "Off")
-            .accessibilityAddTraits(.isToggle)
+            SettingToggle(title: "Check for Updates",
+                          subtitle: "Asks GitHub once a day for a new version.",
+                          isOn: model.checksForUpdates) {
+                model.setChecksForUpdates(!model.checksForUpdates)
+            }
 
             Divider()
                 .padding(.horizontal, Metrics.rowPadding)
@@ -183,17 +178,54 @@ struct SettingsPage: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Portgas").font(.system(size: 13, weight: .semibold))
-                    Text("Version \(version)")
+                    Text(model.availableUpdate.map { "Version \($0.version) is available" } ?? "Version \(AppModel.version)")
                         .font(.system(size: 11).monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .contentTransition(.opacity)
                 }
                 Spacer()
+                if model.availableUpdate != nil {
+                    CapsuleButton(title: "Download", prominent: true) { model.downloadUpdate() }
+                        .tip("Open the release on GitHub")
+                        .transition(.opacity)
+                }
                 CapsuleButton(title: "Quit") { NSApplication.shared.terminate(nil) }
                     .tip("Quit Portgas  ⌘Q")
             }
             .padding(.horizontal, Metrics.rowPadding)
             .frame(minHeight: 44)
         }
+    }
+}
+
+/// A setting with a short explanation under it and a switch. The whole row is the control.
+private struct SettingToggle: View {
+    let title: String
+    let subtitle: String
+    let isOn: Bool
+    /// What VoiceOver says instead of On or Off.
+    var value: String?
+    let action: () -> Void
+
+    var body: some View {
+        MenuRow(height: 36, action: action) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Toggle(title, isOn: .constant(isOn))
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .labelsHidden()
+                .allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value ?? (isOn ? "On" : "Off"))
+        .accessibilityAddTraits(.isToggle)
     }
 }
 
@@ -246,7 +278,7 @@ struct HiddenRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ItemIcon(item: group.first, size: Metrics.smallIconSize, muted: true)
+            ItemIcon(item: group.first, color: model.iconColor(group.first), size: Metrics.smallIconSize, muted: true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(name)
                     .lineLimit(1)
@@ -310,15 +342,18 @@ private struct StopAllButton: View {
 }
 
 private struct EmptyState: View {
+    /// The scan failed, so there may well be servers running: say so instead of "none".
+    var failed = false
+
     var body: some View {
         VStack(spacing: 6) {
             FruitSilhouette()
                 .fill(.tertiary)
                 .frame(width: 24, height: 24)
                 .padding(.bottom, 2)
-            Text("No Servers Running")
+            Text(failed ? "Can't List Ports" : "No Servers Running")
                 .font(.system(size: 13, weight: .semibold))
-            Text("Start a dev server and it shows up here.")
+            Text(failed ? "lsof didn't answer. Trying again." : "Start a dev server and it shows up here.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
         }
@@ -330,22 +365,30 @@ private struct EmptyState: View {
 
 /// Always a scroll view, sized to its rows until there are more than `maxRows`, then scrollable.
 /// Never switching between a stack and a scroll view means crossing the limit doesn't rebuild the rows.
+/// Each time `scrollTrigger` changes, it scrolls just enough to show the row `scrollTarget`.
 private struct Scrolling<Content: View>: View {
     let count: Int
     let rowHeight: CGFloat
     let maxRows: Int
+    var scrollTarget: String? = nil
+    var scrollTrigger = 0
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         let scrolls = count > maxRows
-        ScrollView {
-            VStack(spacing: 0) { content() }
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) { content() }
+            }
+            .scrollDisabled(!scrolls)
+            .scrollIndicators(scrolls ? .automatic : .never)
+            .scrollBounceBehavior(.basedOnSize)
+            // Half a row past the edge when it scrolls, so it's obvious there's more.
+            .frame(height: rowHeight * (scrolls ? CGFloat(maxRows) + 0.5 : CGFloat(count)))
+            .onChange(of: scrollTrigger) {
+                if scrolls, let scrollTarget { proxy.scrollTo(scrollTarget) }
+            }
         }
-        .scrollDisabled(!scrolls)
-        .scrollIndicators(scrolls ? .automatic : .never)
-        .scrollBounceBehavior(.basedOnSize)
-        // Half a row past the edge when it scrolls, so it's obvious there's more.
-        .frame(height: rowHeight * (scrolls ? CGFloat(maxRows) + 0.5 : CGFloat(count)))
     }
 }
 

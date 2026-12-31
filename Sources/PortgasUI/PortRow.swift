@@ -1,3 +1,4 @@
+import AppKit
 import PortgasCore
 import SwiftUI
 
@@ -8,6 +9,8 @@ struct PortRow: View {
     @Bindable var model: AppModel
     @ViewState private var draft = ""
     @ViewState private var optionsHovering = false
+    @ViewState private var nameTruncated = false
+    @ViewState private var subtitleTruncated = false
     @FocusState private var nameFocused: Bool
 
     private var name: String { model.name(item) }
@@ -18,7 +21,7 @@ struct PortRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ItemIcon(item: item, muted: isStopping)
+            ItemIcon(item: item, color: model.iconColor(item), muted: isStopping)
             VStack(alignment: .leading, spacing: 1) {
                 titleLine
                 // The full width, so it never re-truncates on hover: the controls fade it out beneath them.
@@ -44,17 +47,18 @@ struct PortRow: View {
                 .animation(.smooth(duration: Motion.duration), value: isRenaming)
         }
         .background {
-            Button { model.open(item) } label: {
+            Button { if !model.rowsJustMoved { model.open(item) } } label: {
                 Color.clear.contentShape(Rectangle())
             }
             .buttonStyle(RowButtonStyle(highlighted: isHighlighted))
             .disabled(isRenaming)
+            // The whole name and branch, when the row has had to cut them short.
+            .tip(nameTruncated || subtitleTruncated ? fullDescription : nil)
             .accessibilityLabel(accessibilityLabel)
             .accessibilityHint("Opens in your browser")
             .accessibilityAction(named: "Copy URL") { model.copyURL(item) }
             .accessibilityAction(named: "Rename") { model.beginRename(item) }
-            .accessibilityAction(named: "Hide This Port") { model.hidePort(item) }
-            .accessibilityAction(named: "Stop") { model.stop(item) }
+            .accessibilityActions { accessibilityActions }
         }
         .onHover { inside in
             if inside { model.highlightedID = item.id } else if model.highlightedID == item.id { model.highlightedID = nil }
@@ -83,6 +87,7 @@ struct PortRow: View {
             .lineLimit(1)
             .truncationMode(.middle)
             .foregroundStyle(isStopping ? .secondary : .primary)
+            .background(TruncationProbe(text: name, truncated: $nameTruncated))
             .accessibilityHidden(true)
     }
 
@@ -113,6 +118,10 @@ struct PortRow: View {
                     Image(systemName: "arrow.triangle.branch").imageScale(.small)
                     Text(branch).truncationMode(.middle)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Against the line's whole width, less the icon and the controls that cover its end
+                // while the row is hovered, which is when a tip can show.
+                .background(TruncationProbe(text: branch, covered: Metrics.rowControls + 6 + 15, truncated: $subtitleTruncated))
             } else if let folder = item.workingDirectory, item.app == nil,
                       // A project folder says where the code lives; a service's data folder
                       // (/opt/homebrew/var/postgresql@16) only repeats the name, so it shows the process.
@@ -136,7 +145,7 @@ struct PortRow: View {
             switch stopState {
             case .confirm?:
                 // iOS's delete pattern: the control turns into a red confirmation in place.
-                CapsuleButton(title: "Stop", prominent: true) { model.stop(item) }
+                CapsuleButton(title: "Stop", prominent: true) { if !model.rowsJustMoved { model.stop(item) } }
                     .tip("Click again to stop")
                     .accessibilityLabel("Confirm stopping \(name)")
                     .transition(ControlSwap())
@@ -146,7 +155,7 @@ struct PortRow: View {
                     .tip("Stopping")
                     .transition(ControlSwap())
             case .needsForce?:
-                CapsuleButton(title: "Force Quit", prominent: true) { model.forceQuit(item) }
+                CapsuleButton(title: "Force Quit", prominent: true) { if !model.rowsJustMoved { model.forceQuit(item) } }
                     .tip("Still running")
                     .accessibilityLabel("Force quit \(name)")
                     .transition(ControlSwap())
@@ -156,7 +165,7 @@ struct PortRow: View {
                 HStack(spacing: 4) {
                     optionsMenu
                     // Its label says it all, so no tooltip.
-                    CapsuleButton(title: "Stop", destructive: true) { model.stop(item) }
+                    CapsuleButton(title: "Stop", destructive: true) { if !model.rowsJustMoved { model.stop(item) } }
                         .accessibilityLabel("Stop \(name)")
                 }
                 .hoverReveal(isHighlighted)
@@ -204,6 +213,56 @@ struct PortRow: View {
         if let branch = item.branch { parts.append("branch \(branch)") }
         return parts.joined(separator: ", ")
     }
+
+    private var fullDescription: String {
+        [name, item.branch].compactMap { $0 }.joined(separator: "  ·  ")
+    }
+
+    /// Everything the ••• menu offers, for VoiceOver, which can't reach the menu while the row isn't hovered.
+    @ViewBuilder private var accessibilityActions: some View {
+        if model.prefs.hasNickname(item) {
+            Button("Reset Name") { model.commitRename(item, to: "") }
+        }
+        if Preferences.takesColor(item) {
+            Button("Icon Color: Automatic") { model.setIconColor(nil, for: item) }
+            ForEach(IconColor.allCases, id: \.self) { color in
+                Button("Icon Color: \(color.label)") { model.setIconColor(color, for: item) }
+            }
+        }
+        Button("Hide This Port") { model.hidePort(item) }
+        Button(item.app != nil ? "Always Hide This App" : "Always Hide This Project") { model.alwaysHide(item) }
+        if case .needsForce? = stopState {
+            Button("Force Quit") { model.forceQuit(item) }
+        } else {
+            Button("Stop") { model.stop(item) }
+        }
+    }
+}
+
+/// Reports whether `text` is cut short where it's laid out: its natural width against the width it got,
+/// less whatever the row's controls cover.
+private struct TruncationProbe: View {
+    let text: String
+    var covered: CGFloat = 0
+    @Binding var truncated: Bool
+    @ViewState private var natural: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { proxy in
+            Text(text)
+                .fixedSize()
+                .hidden()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { natural = $0 }
+                .onChange(of: natural, initial: true) { report(available: proxy.size.width) }
+                .onChange(of: proxy.size.width) { report(available: proxy.size.width) }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func report(available: CGFloat) {
+        let cut = natural > available - covered + 0.5
+        if cut != truncated { truncated = cut }
+    }
 }
 
 /// A row being renamed: the same concentric rounded shape as the hover highlight, tinted with the
@@ -247,11 +306,78 @@ struct PortActions: View {
         if model.prefs.hasNickname(item) {
             Button("Reset Name") { model.commitRename(item, to: "") }
         }
+        if Preferences.takesColor(item) { IconColorMenu(item: item, model: model) }
         Divider()
         Button("Hide This Port") { model.hidePort(item) }
         Button(item.app != nil ? "Always Hide This App" : "Always Hide This Project") { model.alwaysHide(item) }
         Divider()
-        Button(item.category.needsStopConfirmation ? "Stop…" : "Stop") { model.stop(item) }
+        Button(item.needsStopConfirmation ? "Stop…" : "Stop") { model.stop(item) }
             .keyboardShortcut(.delete)
+    }
+}
+
+/// The icon's colour, as a submenu: Automatic (the colour it was given, named, so it reads as the
+/// way back) or one of the palette. Only for servers: an app shows its own icon, with no colour to change.
+private struct IconColorMenu: View {
+    let item: PortItem
+    let model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let automatic = model.prefs.automaticColor(for: item)
+        Picker("Icon Color", selection: Binding(
+            get: { model.prefs.iconColors[item.identity] },
+            set: { model.setIconColor($0, for: item) }
+        )) {
+            Label { Text("Automatic (\(automatic.label))") } icon: { swatch(automatic) }
+                .tag(IconColor?.none)
+            Divider()
+            ForEach(IconColor.allCases, id: \.self) { color in
+                Label { Text(color.label) } icon: { swatch(color) }
+                    .tag(IconColor?.some(color))
+            }
+        }
+    }
+
+    private func swatch(_ color: IconColor) -> Image {
+        ColorSwatch.image(color, dark: scheme == .dark, increasedContrast: contrast == .increased)
+    }
+}
+
+/// The disc in miniature for a menu item: the same tile, with a dot of the symbol's ink, for the
+/// current appearance. Drawn as a non-template image, since menus draw template images (and SF
+/// Symbols) in the text colour, which would lose the colour itself.
+@MainActor
+enum ColorSwatch {
+    private struct Key: Hashable {
+        let color: IconColor
+        let dark: Bool
+        let increasedContrast: Bool
+    }
+
+    private static var cache: [Key: Image] = [:]
+
+    static func image(_ color: IconColor, dark: Bool, increasedContrast: Bool) -> Image {
+        let key = Key(color: color, dark: dark, increasedContrast: increasedContrast)
+        if let image = cache[key] { return image }
+        let disc = color.disc(dark: dark, increasedContrast: increasedContrast)
+        let swatch = NSImage(size: NSSize(width: 14, height: 14), flipped: false) { rect in
+            let bounds = rect.insetBy(dx: 1, dy: 1)
+            let circle = NSBezierPath(ovalIn: bounds)
+            // Top to bottom, as on the icon: AppKit's 90° runs bottom to top.
+            NSGradient(colors: disc.tile.reversed().map(\.nsColor))?.draw(in: circle, angle: 90)
+            let dot = bounds.insetBy(dx: bounds.width * 0.3, dy: bounds.height * 0.3)
+            disc.ink[1].nsColor.setFill()
+            NSBezierPath(ovalIn: dot).fill()
+            NSColor.black.withAlphaComponent(dark ? 0.5 : 0.12).setStroke()
+            circle.lineWidth = 0.5
+            circle.stroke()
+            return true
+        }
+        swatch.isTemplate = false
+        let image = Image(nsImage: swatch)
+        cache[key] = image
+        return image
     }
 }

@@ -36,9 +36,9 @@ public struct StopTarget: Hashable, Sendable {
 public enum ProcessRole: Equatable, Sendable {
     /// npm, pnpm, yarn, nodemon and friends: they run the server and may respawn it.
     case wrapper
-    /// sh, zsh, bash…: passed through on the way up, never the top of what gets stopped.
+    /// A shell running a script or a `-c` command: passed through on the way up, never the top of what gets stopped.
     case shell
-    /// Terminals, editors, multiplexers, launchd: never stopped.
+    /// Terminals, editors, multiplexers, launchd and interactive shells: never stopped.
     case protected
     case other
 }
@@ -55,18 +55,38 @@ public enum StopPlanner {
     static let interpreters: Set<String> = ["node", "bun", "deno", "python", "python3", "ruby"]
 
     /// Processes to stop, root first. Shells, terminals and editors above the server are never included.
-    public static func plan(listener pid: Int32, processes: [ProcessNode]) -> [ProcessNode] {
+    /// `otherServers` are the pids listening on other ports: a wrapper running any of them besides this
+    /// server (`pnpm -r dev`, `concurrently`) is left running, so stopping one app never stops its siblings.
+    public static func plan(listener pid: Int32, processes: [ProcessNode], otherServers: Set<Int32> = []) -> [ProcessNode] {
         let byPID = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
         guard let listener = byPID[pid] else { return [] }
+        var children: [Int32: [ProcessNode]] = [:]
+        for node in processes { children[node.ppid, default: []].append(node) }
+
+        func servers(under node: ProcessNode) -> Set<Int32> {
+            var found: Set<Int32> = []
+            var queue = [node]
+            var visited: Set<Int32> = []
+            while let next = queue.popLast() {
+                guard visited.insert(next.pid).inserted else { continue }
+                if otherServers.contains(next.pid) { found.insert(next.pid) }
+                queue.append(contentsOf: children[next.pid] ?? [])
+            }
+            return found
+        }
 
         // Climb through wrappers (and the `sh -c` between them) to the topmost wrapper.
         var root = listener
         var current = listener
+        var rootServers = otherServers.isEmpty ? [] : servers(under: listener)
         for _ in 0..<16 {
             guard current.ppid > 1, let parent = byPID[current.ppid], parent.uid == listener.uid else { break }
             let role = role(of: parent, listener: listener)
             if role == .wrapper {
+                let parentServers = otherServers.isEmpty ? [] : servers(under: parent)
+                guard parentServers.isSubset(of: rootServers) else { break }
                 root = parent
+                rootServers = parentServers
             } else if role != .shell {
                 break
             }
@@ -74,8 +94,6 @@ public enum StopPlanner {
         }
 
         // Stop the root and everything under it, except anything protected.
-        var children: [Int32: [ProcessNode]] = [:]
-        for node in processes { children[node.ppid, default: []].append(node) }
         var result: [ProcessNode] = []
         var queue = [root]
         var visited: Set<Int32> = []
@@ -104,8 +122,19 @@ public enum StopPlanner {
         if let listener, node.pid != listener.pid, !node.arguments.isEmpty, node.arguments == listener.arguments {
             return .wrapper
         }
-        if !names.isDisjoint(with: shells) { return .shell }
+        if !names.isDisjoint(with: shells) { return isInteractiveShell(node) ? .protected : .shell }
         return .other
+    }
+
+    /// A shell someone is typing in: no script and no `-c` command, only flags (`-zsh`, `zsh -l`, `bash -i`).
+    /// Arguments that can't be read count as interactive, so an unknown shell is never stopped.
+    static func isInteractiveShell(_ node: ProcessNode) -> Bool {
+        node.arguments.dropFirst().allSatisfy { $0.hasPrefix("-") && !isCommandFlag($0) }
+    }
+
+    /// `-c`, or a cluster of short flags that includes it (`-lc`, `-ec`).
+    private static func isCommandFlag(_ argument: String) -> Bool {
+        !argument.hasPrefix("--") && argument.dropFirst().contains("c")
     }
 
     /// The names a process goes by: its own name, argv[0] (which npm overwrites with "npm run dev"),

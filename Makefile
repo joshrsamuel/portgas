@@ -15,6 +15,8 @@ app:
 	rm -rf $(APP)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp "$$(swift build -c $(CONFIG) $(ARCHS) --show-bin-path)/Portgas" $(APP)/Contents/MacOS/Portgas
+	# Symbols are only for debugging; stripping them halves the binary. Before signing, which covers it.
+	strip $(APP)/Contents/MacOS/Portgas
 	cp Resources/Info.plist $(APP)/Contents/Info.plist
 	cp Resources/AppIcon.icns $(APP)/Contents/Resources/AppIcon.icns
 	# Ad-hoc signature: Xcode's "Sign to Run Locally". No notarization.

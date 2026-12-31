@@ -69,6 +69,22 @@ struct LsofParserTests {
         #expect(args.contains("-sTCP:LISTEN"))
         #expect(args.contains("501"))
     }
+
+    @Test func forkedWorkersCollapseIntoTheirMaster() {
+        // gunicorn -w 2 on :8000 (master 100, workers 101 and 102), plus a server the master started on :3000,
+        // and two unrelated processes sharing :5000 (one on IPv4, one on IPv6).
+        let listeners = [
+            Listener(pid: 100, port: 8000, command: "python3"),
+            Listener(pid: 101, port: 8000, command: "python3"),
+            Listener(pid: 102, port: 8000, command: "python3"),
+            Listener(pid: 200, port: 3000, command: "node"),
+            Listener(pid: 300, port: 5000, command: "a"),
+            Listener(pid: 301, port: 5000, command: "b"),
+        ]
+        let parents: [Int32: Int32] = [100: 50, 101: 100, 102: 100, 200: 100, 300: 50, 301: 50, 50: 1]
+        let kept = PortScanner.collapsingForks(listeners) { parents[$0] }
+        #expect(kept.map(\.pid) == [100, 200, 300, 301])
+    }
 }
 
 @Suite("process arguments")

@@ -17,14 +17,15 @@ enum FruitShape {
             y: rect.midY - bounds.midY * scale
         ).scaledBy(x: scale, y: scale)
         let glyph = CGMutablePath()
-        glyph.addPath(unioned(), transform: transform)
+        glyph.addPath(unioned, transform: transform)
         return glyph
     }
 
-    private static func unioned() -> CGPath {
+    /// Parsed and unioned once, not on every draw. A CGPath is immutable once built, so sharing it is safe.
+    nonisolated(unsafe) private static let unioned: CGPath = {
         let paths = sources.map(parse)
         return paths.dropFirst().reduce(paths[0]) { $0.union($1, using: .winding) }
-    }
+    }()
 
     /// Absolute `M`, `L`, `C` and `Z`, the only commands the SVG uses.
     private static func parse(_ data: String) -> CGPath {

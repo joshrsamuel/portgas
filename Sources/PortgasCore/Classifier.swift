@@ -31,6 +31,8 @@ public enum Classifier {
         let app = ownApp ?? (gitInfo == nil ? facts.launchedByApp.map(bundle) : nil)
         let category = category(executablePath: facts.executablePath, app: app)
         let processName = facts.executablePath.map { ($0 as NSString).lastPathComponent } ?? facts.processName
+        // A repo is one project, whichever of its folders a server runs in (a monorepo's apps/web and apps/api).
+        let project = gitInfo?.root ?? cwd
 
         return PortItem(
             port: facts.port,
@@ -42,7 +44,8 @@ public enum Classifier {
             git: gitInfo,
             app: app,
             category: category,
-            identity: identity(app: app, directory: cwd, executablePath: facts.executablePath, processName: processName),
+            identity: identity(app: app, directory: project, executablePath: facts.executablePath, processName: processName),
+            legacyIdentity: app == nil && project != cwd ? cwd.map { "dir:\($0)" } : nil,
             defaultName: defaultName(git: gitInfo, app: app, directory: cwd, processName: processName)
         )
     }
@@ -55,7 +58,8 @@ public enum Classifier {
         return processName
     }
 
-    /// Projects are keyed by working folder, apps by bundle, everything else by executable.
+    /// Projects are keyed by their folder (the git repo, else the working folder), apps by bundle,
+    /// everything else by executable.
     public static func identity(app: AppBundle?, directory: String?, executablePath: String?, processName: String) -> String {
         if let app { return "app:\(app.path)" }
         if let directory { return "dir:\(directory)" }

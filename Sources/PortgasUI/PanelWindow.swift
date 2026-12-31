@@ -79,12 +79,14 @@ final class PanelWindow: NSPanel {
                       width: frame.width - room.left - room.right, height: frame.height - room.top - room.bottom)
     }
 
-    /// Hangs the panel 6 points under `anchor` (its menu bar item), left edges aligned, kept on screen.
+    /// Hangs the panel 6 points under `anchor` (its menu bar item) the way a menu bar menu hangs: left
+    /// edges aligned, or right edges when that would run off the screen, and kept on screen either way.
     /// The top edge never moves; a height change follows the content's spring frame by frame.
     func hang(under anchor: NSRect, on screen: NSScreen?, animated: Bool) {
         let size = contentSize
         var x = anchor.minX
         if let visible = screen?.visibleFrame {
+            if x + size.width > visible.maxX - 8 { x = anchor.maxX - size.width }
             x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
         }
         let target = NSRect(x: x, y: anchor.minY - 6 - size.height, width: size.width, height: size.height)
@@ -181,15 +183,34 @@ final class PanelWindow: NSPanel {
         effect.material = .popover
         effect.state = .active
         effect.blendingMode = .behindWindow
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = Metrics.panelRadius
-        effect.layer?.cornerCurve = .continuous
-        effect.layer?.masksToBounds = true
+        // The blur comes from the window server, which a layer's corner radius doesn't clip: only a mask
+        // image does. The window's shadow follows the same shape.
+        effect.maskImage = roundedMask(radius: Metrics.panelRadius)
         container.frame = effect.bounds
         container.autoresizingMask = [.width, .height]
         effect.addSubview(container)
         return effect
     }
+}
+
+/// A resizable rounded rectangle with continuous corners, the same curve the content is clipped to.
+private func roundedMask(radius: CGFloat) -> NSImage {
+    // A continuous corner reaches about 1.53 times its radius along each edge.
+    let cap = ceil(radius * 1.53)
+    let edge = cap * 2 + 1
+    let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+        guard let context = NSGraphicsContext.current?.cgContext else { return false }
+        let shape = CALayer()
+        shape.frame = rect
+        shape.backgroundColor = NSColor.black.cgColor
+        shape.cornerRadius = radius
+        shape.cornerCurve = .continuous
+        shape.render(in: context)
+        return true
+    }
+    image.capInsets = NSEdgeInsets(top: cap, left: cap, bottom: cap, right: cap)
+    image.resizingMode = .stretch
+    return image
 }
 
 /// The window's content: the glass, with room around it for the glass's shadow.

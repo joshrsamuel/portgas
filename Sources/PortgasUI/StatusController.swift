@@ -81,7 +81,6 @@ public final class StatusController: NSObject {
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
             Task { @MainActor in self?.close() }
         }
-        Task { await model.refresh() }
     }
 
     func close() {
@@ -90,7 +89,7 @@ public final class StatusController: NSObject {
         outsideClickMonitor = nil
         item.button?.highlight(false)
         model.panelDidClose()
-        animate(duration: 0.1) {
+        PanelWindow.animate(duration: 0.1) {
             self.panel.animator().alphaValue = 0
         } completion: {
             self.panel.orderOut(nil)
@@ -104,10 +103,5 @@ public final class StatusController: NSObject {
     private func fitToContent(animated: Bool) {
         guard let buttonWindow = item.button?.window else { return }
         panel.hang(under: buttonWindow.frame, on: buttonWindow.screen ?? NSScreen.main, animated: animated && isOpen)
-    }
-
-    private func animate(duration: TimeInterval, _ changes: () -> Void,
-                         completion: (@MainActor @Sendable () -> Void)? = nil) {
-        PanelWindow.animate(duration: duration, changes, completion: completion)
     }
 }

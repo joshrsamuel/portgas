@@ -14,11 +14,12 @@ guard args.count == 4, let source = NSImage(contentsOfFile: args[1]),
 
 let window = CGSize(width: 660, height: 400)
 // The arrow art is drawn at 4x, so its size in points is its pixel size over 4.
-let arrowCenter = CGPoint(x: 330, y: 200)
+// Level with the icons' centres, which settings.py puts 15 pt above the middle.
+let arrowCenter = CGPoint(x: 330, y: 185)
 let arrowSize = CGSize(width: CGFloat(cgArrow.width) / 4, height: CGFloat(cgArrow.height) / 4)
 // Finder draws file names in its own colour (black in Light mode), so each name gets a glass pill.
-// 116 pt icons centred at y = 200, so the names sit just below y = 258.
-let labelPills = [174, 486].map { CGRect(x: CGFloat($0) - 58, y: 262, width: 116, height: 26) }
+// 116 pt icons centred at y = 185, so the names sit just below y = 243.
+let labelPills = [174, 486].map { CGRect(x: CGFloat($0) - 58, y: 247, width: 116, height: 26) }
 
 /// A frosted-glass capsule: a see-through white gradient, a bright rim and a soft shadow.
 func drawGlassPill(_ rect: CGRect, in context: CGContext) {

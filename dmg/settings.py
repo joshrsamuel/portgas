@@ -17,9 +17,11 @@ show_sidebar = False
 
 icon_size = 116
 text_size = 13
+# 15 pt above the middle, so each icon and the name under it (142 to 288 at y = 200) are centred
+# together: 127 pt above the icons, 127 pt below the names.
 icon_locations = {
-    "Portgas.app": (174, 200),
-    "Applications": (486, 200),
+    "Portgas.app": (174, 185),
+    "Applications": (486, 185),
 }
 
 format = "UDZO"

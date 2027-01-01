@@ -34,7 +34,7 @@ install: app
 run: app
 	open $(APP)
 
-# Portgas.dmg: the app, an Applications link and the flame background (see dmg/settings.py).
+# Portgas.dmg: the app, an Applications link, the flame background and a flame drive icon (see dmg/settings.py).
 # dmgbuild is installed into build/ the first time, so nothing global changes.
 DMG     := build/Portgas.dmg
 DMGENV  := build/dmgenv
@@ -43,6 +43,9 @@ dmg: app
 	test -x $(DMGENV)/bin/dmgbuild || (python3 -m venv $(DMGENV) && $(DMGENV)/bin/pip install --quiet dmgbuild)
 	swift dmg/render-background.swift dmg/background-source.png dmg/arrow.png build/dmg
 	tiffutil -cathidpicheck build/dmg/background.png build/dmg/background@2x.png -out build/dmg/background.tiff
+	rm -rf build/dmg/DriveIcon.iconset
+	swift dmg/render-drive-icon.swift dmg/background-source.png build/dmg/DriveIcon.iconset
+	iconutil -c icns build/dmg/DriveIcon.iconset -o build/dmg/DriveIcon.icns
 	rm -f $(DMG)
 	$(DMGENV)/bin/dmgbuild -s dmg/settings.py "Portgas" $(DMG)
 	@echo "Built $(DMG)"

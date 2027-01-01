@@ -4,7 +4,7 @@ application = "build/Portgas.app"
 files = [application]
 symlinks = {"Applications": "/Applications"}
 
-icon = "Resources/AppIcon.icns"  # the volume icon
+icon = "build/dmg/DriveIcon.icns"  # the volume icon, drawn by dmg/render-drive-icon.swift
 background = "build/dmg/background.tiff"
 
 window_rect = ((200, 200), (660, 400))

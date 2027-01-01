@@ -10,9 +10,9 @@ A native menu bar app to see every dev server running on your Mac.
 
 ## Features
 
-- **Only the servers you need to see** Every port you're listening on, with its project, git branch and port. Apps and macOS services are hidden from the start; you can show them again.
+- **Only the servers you need to see:** Every port you're listening on, with its project, git branch and port. Apps and macOS services are hidden from the start; you can show them again.
 - **Open or copy** `localhost:<port>` in one click.
-- **Give ever server its own name and color** It keeps both when it restarts on a new port.
+- **Give ever server its own name and color:** It keeps both when it restarts on a new port.
 - **Stop** a server along with the `npm`/`pnpm`/`yarn` process above it, so it can't respawn.
 - **Keyboard first:** ↑ ↓, ↩ to open, ⌘C to copy, ⌘⌫ to stop.
 

@@ -1,8 +1,6 @@
 # Portgas
 
-Your local servers, named your way.
-
-A tiny native menu bar app that shows the dev servers running on your Mac, and nothing else.
+A native menu bar app to see every dev server running on your Mac.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/demo-still-light.webp">
@@ -10,12 +8,12 @@ A tiny native menu bar app that shows the dev servers running on your Mac, and n
   <img src="docs/demo-wide-light.webp" width="880" alt="The Portgas panel open under its menu bar item. A server is renamed Shop and given an orange icon, and keeps both when it restarts on port 4000. Spotify's port is hidden from its row's menu, and the Hidden count goes from 14 to 15.">
 </picture>
 
-## What it does
+## Features
 
-- **Only your servers.** Every port you're listening on, with its project, git branch and port. Apps and macOS services are hidden from the start; you can show them again.
+- **Only the servers you need to see** Every port you're listening on, with its project, git branch and port. Apps and macOS services are hidden from the start; you can show them again.
 - **Open or copy** `localhost:<port>` in one click.
 - **Rename and color** a server. It keeps both when it restarts on a new port.
-- **Stop** a server along with the `npm`/`pnpm`/`yarn` process above it, so it can't respawn. Never your shell, terminal or editor.
+- **Stop** a server along with the `npm`/`pnpm`/`yarn` process above it, so it can't respawn.
 - **Keyboard first:** ↑ ↓, ↩ to open, ⌘C to copy, ⌘⌫ to stop.
 
 ## Download
@@ -25,7 +23,7 @@ Requires macOS 14 (Sonoma) or later.
 1. Download the DMG from [Releases](https://github.com/joshrsamuel/portgas/releases/latest) and drag Portgas into Applications.
 2. Open Portgas. It isn't notarized yet, so the first time you open it, go to **System Settings › Privacy & Security** and click **Open Anyway**.
 
-When a new version is out, Settings shows a Download button. Portgas asks GitHub once a day, only when you open it, and sends nothing else. Turn it off in Settings.
+When a new version is out, Settings shows a Download button. Turn it off in Settings.
 
 ## Build from source
 
@@ -39,9 +37,13 @@ Requires Xcode or the command-line tools (`xcode-select --install`). `make test`
 
 ## Credits
 
-Inspired by [Port Menu](https://github.com/wieandteduard/port-menu) by [wieandteduard](https://github.com/wieandteduard). Portgas is written from scratch and contains none of its code.
+Portgas was inspired by [Port Menu](https://github.com/wieandteduard/port-menu)! I hope Portgas can expand on an already amazing idea and help more devs wrangle their localhosts!
 
-An unofficial fan project named for the Flame-Flame Fruit from One Piece, with no affiliation with Eiichiro Oda, Shueisha or Toei Animation.
+###
+
+Portgas is named after Portgas D. Ace from *One Piece*.
+
+Portgas is an independent project. It is not affiliated with, endorsed by or sponsored by Eiichiro Oda, Shueisha, Toei Animation or anyone else involved with *One Piece*. *One Piece* and its characters are trademarks and copyrights of their respective owners.
 
 ## License
 

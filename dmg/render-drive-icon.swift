@@ -12,11 +12,11 @@ guard args.count == 3,
 let outDir = args[2]
 
 // The design is laid out on a 1024 canvas, y running down, in the proportions of macOS's own drive icons:
-// small top corners, and a grey base that is a separate piece with its own rounded top corners.
-let body = CGRect(x: 152, y: 72, width: 718, height: 882)
-let topRadius: CGFloat = 50, bottomRadius: CGFloat = 56
-let base = CGRect(x: body.minX, y: 846, width: body.width, height: body.maxY - 846)
-let baseTopRadius: CGFloat = 34
+// small top corners, and a grey base that is a separate piece, so round at the ends it is nearly a capsule.
+let body = CGRect(x: 152, y: 74, width: 719, height: 876)
+let topRadius: CGFloat = 60, bottomRadius: CGFloat = 56
+let base = CGRect(x: body.minX, y: 842, width: body.width, height: body.maxY - 842)
+let baseTopRadius: CGFloat = 52
 // The face runs on behind the base, so it shows past the base's rounded top corners.
 let face = CGRect(x: body.minX, y: body.minY, width: body.width, height: base.minY + baseTopRadius - body.minY)
 
@@ -70,46 +70,53 @@ func drawFace(_ context: CGContext) {
                       width: side, height: side * face.height / face.width)
     drawFilling(texture, crop: crop, in: face, context)
 
-    // The sides curve away: a dark edge, then a bright band where the curve catches the light.
+    // The sides curve away, lit from the left. Left: a faint rim, a dark band, then a soft bright one.
+    // Right: a deeper dark band near the edge and only a faint bright one further in.
     let clear = rgb(0xFFFFFF, 0)
-    horizontal(context, gradient(
-        [rgb(0x000000, 0.16), rgb(0x000000, 0.18), rgb(0xFFFFFF, 0.26), clear, clear, rgb(0xFFFFFF, 0.26), rgb(0x000000, 0.18), rgb(0x000000, 0.12)],
-        [0, 0.014, 0.055, 0.11, 0.89, 0.945, 0.986, 1]), face)
-    // A bright lip along the top, and the face darkening where it meets the base.
-    vertical(context, gradient([rgb(0xFFFFFF, 0.35), clear]), CGRect(x: face.minX, y: face.minY, width: face.width, height: 34))
-    vertical(context, gradient([rgb(0x000000, 0), rgb(0x000000, 0.2)]), CGRect(x: face.minX, y: base.minY - 40, width: face.width, height: 40))
+    let stops: [(CGFloat, CGColor)] = [
+        (0, rgb(0xFFFFFF, 0.1)), (3, clear), (13, rgb(0x000000, 0.2)), (26, clear), (42, rgb(0xFFFFFF, 0.14)), (95, clear),
+        (face.width - 100, clear), (face.width - 56, rgb(0xFFFFFF, 0.06)), (face.width - 30, clear),
+        (face.width - 11, rgb(0x000000, 0.24)), (face.width, rgb(0x000000, 0.12)),
+    ]
+    horizontal(context, gradient(stops.map(\.1), stops.map { $0.0 / face.width }), face)
+    // A crisp line of light along the top edge, nothing under it.
+    context.setFillColor(rgb(0xFFFFFF, 0.6))
+    context.fill(CGRect(x: face.minX, y: face.minY, width: face.width, height: 4))
 }
 
 func drawBase(_ context: CGContext, detailed: Bool) {
     let shape = slab(base, top: baseTopRadius, bottom: bottomRadius)
+    if detailed {
+        // A thin dark line on the face where it meets the base, following the base's curve.
+        context.saveGState()
+        context.addPath(shape)
+        context.setStrokeColor(rgb(0x000000, 0.35))
+        context.setLineWidth(6)
+        context.strokePath()
+        context.restoreGState()
+    }
     context.saveGState()
     context.addPath(shape)
     context.clip()
-    vertical(context, gradient([rgb(0xDCDCDE), rgb(0xC9C9CC), rgb(0xB2B2B6)], [0, 0.4, 1]), base)
-    context.restoreGState()
-    guard detailed else { return }
-
-    // A dark seam against the face, and a bright rim just inside it along the top edge.
-    context.saveGState()
-    context.addPath(shape)
-    context.setStrokeColor(rgb(0x000000, 0.35))
-    context.setLineWidth(3)
-    context.strokePath()
-    context.addPath(slab(base.insetBy(dx: 3, dy: 3), top: baseTopRadius - 3, bottom: bottomRadius - 3))
+    vertical(context, gradient([rgb(0xDBDBDB), rgb(0xB0B0B0)]), base)
+    guard detailed else { context.restoreGState(); return }
+    // A one-pixel white line along the base's top edge.
+    context.addPath(slab(base.insetBy(dx: 1, dy: 1), top: baseTopRadius - 1, bottom: bottomRadius - 1))
     context.replacePathWithStrokedPath()
     context.clip()
-    vertical(context, gradient([rgb(0xFFFFFF, 0.9), rgb(0xFFFFFF, 0)]), CGRect(x: base.minX, y: base.minY, width: base.width, height: 40))
+    vertical(context, gradient([rgb(0xFFFFFF), rgb(0xFFFFFF, 0)]), CGRect(x: base.minX, y: base.minY, width: base.width, height: 30))
     context.restoreGState()
 
-    // The status light: a small white lens set into the base.
-    let light = CGRect(x: 772, y: base.midY - 10, width: 36, height: 22)
+    // The status light: a flat white lens, raised a little, so it casts a soft shadow under it.
+    let light = CGRect(x: 778, y: 886, width: 40, height: 24)
     context.saveGState()
-    context.setFillColor(rgb(0x000000, 0.3))
-    context.fillEllipse(in: light.insetBy(dx: -2.5, dy: -2.5))
-    context.addEllipse(in: light)
-    context.clip()
-    vertical(context, gradient([rgb(0xFFFFFF), rgb(0xE9E9EC)]), light)
+    shadow(context, down: 6, blur: 6, rgb(0x000000, 0.3))
+    context.setFillColor(rgb(0xFDFDFD))
+    context.fillEllipse(in: light)
     context.restoreGState()
+    context.setStrokeColor(rgb(0x000000, 0.12))
+    context.setLineWidth(1.5)
+    context.strokeEllipse(in: light)
 }
 
 func render(pixels: Int) -> CGImage {
@@ -125,7 +132,7 @@ func render(pixels: Int) -> CGImage {
 
     // A soft shadow under the drive.
     context.saveGState()
-    shadow(context, down: 6, blur: 14, rgb(0x000000, 0.28))
+    shadow(context, down: 3, blur: 12, rgb(0x000000, 0.35))
     context.setFillColor(rgb(0xB2B2B6))
     context.addPath(shape)
     context.fillPath()

@@ -21,7 +21,8 @@ A native menu bar app to see every dev server running on your Mac.
 Requires macOS 14 (Sonoma) or later.
 
 1. Download the DMG from [Releases](https://github.com/joshrsamuel/portgas/releases/latest) and drag Portgas into Applications.
-2. Portgas isn't notarized yet. The first time you open it, go to **System Settings › Privacy & Security**, scroll down to **Security** and click **Open Anyway**.
+2. Portgas isn't notarized yet. The first time you open it, press **Done** on the popup.  
+Then, go to **System Settings › Privacy & Security**, scroll down to **Security** and click **Open Anyway**.
 
 When a new version is out, Settings shows a Download button. Turn it off in Settings.
 

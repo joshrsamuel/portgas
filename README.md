@@ -6,11 +6,11 @@ A tiny native menu bar app that shows the dev servers running on your Mac, and n
 
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/demo-still-dark.webp">
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/demo-still-light.webp">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/demo-still-light-black.webp">
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/demo-compact-dark.webp">
-  <source media="(max-width: 600px)" srcset="docs/demo-compact-light.webp">
+  <source media="(max-width: 600px)" srcset="docs/demo-compact-light-black.webp">
   <source media="(prefers-color-scheme: dark)" srcset="docs/demo-wide-dark.webp">
-  <img src="docs/demo-wide-light.webp" width="880" alt="Portgas open in the menu bar beside a terminal. A server is renamed Shop and given an orange icon. It restarts on port 4000 and keeps both. Stop ends it and the pnpm process above it, and the shell gets its prompt back.">
+  <img src="docs/demo-wide-light-black.webp" width="880" alt="The Portgas panel open under its menu bar item. A server is renamed Shop and given an orange icon, and keeps both when it restarts on port 4000. Spotify's port is hidden from its row's menu, and the Hidden count goes from 14 to 15.">
 </picture>
 
 ## What it does

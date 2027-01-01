@@ -14,10 +14,10 @@ struct MenuContent: View {
                 switch model.tab {
                 case .ports:
                     PortsPage(model: model)
-                        .transition(.opacity.combined(with: .offset(x: -14)))
+                        .transition(PageSwap(slide: -14))
                 case .settings:
                     SettingsPage(model: model)
-                        .transition(.opacity.combined(with: .offset(x: 14)))
+                        .transition(PageSwap(slide: 14))
                 }
             }
         }
@@ -53,7 +53,8 @@ struct MenuContent: View {
                             .transition(.opacity)
                     }
                 }
-                .transition(.opacity)
+                // It belongs to the Ports page, so it leaves and arrives with it.
+                .transition(PageSwap(slide: 0))
             }
         }
         // The tab pill's outer edge sits as far from the panel corner as a row highlight does.
@@ -391,6 +392,25 @@ private struct Scrolling<Content: View>: View {
                 if scrolls, let scrollTarget { proxy.scrollTo(scrollTarget) }
             }
         }
+    }
+}
+
+/// Switching tabs. The page leaving fades out in a tenth of a second where it is, so it's nearly gone
+/// before the page arriving can be read; that one slides in from its side on the switch's own spring.
+/// Only an exit that's already animated is retimed, so a switch without animation (a key press,
+/// Reduce Motion) stays instant.
+private struct PageSwap: Transition {
+    let slide: CGFloat
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .opacity(phase.isIdentity ? 1 : 0)
+            .offset(x: phase == .willAppear ? slide : 0)
+            .transaction(value: phase) { transaction in
+                if phase == .didDisappear && transaction.animation != nil {
+                    transaction.animation = Motion.easeOut(0.1)
+                }
+            }
     }
 }
 

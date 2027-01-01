@@ -63,6 +63,27 @@ func drawFilling(_ image: CGImage, crop: CGRect, in rect: CGRect, _ context: CGC
     context.restoreGState()
 }
 
+/// How strong a band is at a distance from the edge: `edge` at the edge, rising to `peak` at `at`, gone by
+/// `to`, and (when given) nothing before `from`. Eased both ways, so the band has no hard lines.
+func band(edge: CGFloat, peak: CGFloat, at: CGFloat, from: CGFloat = 0, to: CGFloat) -> (CGFloat) -> CGFloat {
+    func ease(_ t: CGFloat) -> CGFloat { let t = min(max(t, 0), 1); return t * t * (3 - 2 * t) }
+    return { d in
+        if d <= at {
+            return d < from ? 0 : from > 0 ? peak * ease((d - from) / (at - from)) : edge + (peak - edge) * ease(d / at)
+        }
+        return peak * (1 - ease((d - at) / (to - at)))
+    }
+}
+
+/// Lays a colour across the face with a blend mode, its strength sampled every 2 points from `strength`.
+func shade(_ context: CGContext, _ mode: CGBlendMode, _ hex: UInt32, _ strength: (CGFloat) -> CGFloat) {
+    let distances = Array(stride(from: 0, through: face.width, by: 2))
+    context.saveGState()
+    context.setBlendMode(mode)
+    horizontal(context, gradient(distances.map { rgb(hex, strength($0)) }, distances.map { $0 / face.width }), face)
+    context.restoreGState()
+}
+
 func drawFace(_ context: CGContext) {
     // A square from the middle of the swirl, so one whole curl sits on the face.
     let side = CGFloat(texture.height) * 0.8
@@ -70,15 +91,15 @@ func drawFace(_ context: CGContext) {
                       width: side, height: side * face.height / face.width)
     drawFilling(texture, crop: crop, in: face, context)
 
-    // The sides curve away, lit from the left. Left: a faint rim, a dark band, then a soft bright one.
-    // Right: a deeper dark band near the edge and only a faint bright one further in.
-    let clear = rgb(0xFFFFFF, 0)
-    let stops: [(CGFloat, CGColor)] = [
-        (0, rgb(0xFFFFFF, 0.1)), (3, clear), (13, rgb(0x000000, 0.2)), (26, clear), (42, rgb(0xFFFFFF, 0.14)), (95, clear),
-        (face.width - 100, clear), (face.width - 56, rgb(0xFFFFFF, 0.06)), (face.width - 30, clear),
-        (face.width - 11, rgb(0x000000, 0.24)), (face.width, rgb(0x000000, 0.12)),
-    ]
-    horizontal(context, gradient(stops.map(\.1), stops.map { $0.0 / face.width }), face)
+    // The sides curve away, lit from the left: a soft dark band near each edge, deeper on the right, and a
+    // soft bright band further in, stronger on the left. The dark is multiplied in a deep red and the light
+    // screened in a warm white, so both keep the face's colour instead of greying or washing it out.
+    let left = band(edge: 0.18, peak: 0.34, at: 13, to: 34)
+    let right = band(edge: 0.2, peak: 0.4, at: 11, to: 34)
+    shade(context, .multiply, 0x9E2A10) { d in d < face.width / 2 ? left(d) : right(face.width - d) }
+    let leftLight = band(edge: 0, peak: 0.16, at: 44, from: 18, to: 100)
+    let rightLight = band(edge: 0, peak: 0.06, at: 56, from: 30, to: 100)
+    shade(context, .screen, 0xFFC9A8) { d in d < face.width / 2 ? leftLight(d) : rightLight(face.width - d) }
     // A crisp line of light along the top edge, nothing under it.
     context.setFillColor(rgb(0xFFFFFF, 0.6))
     context.fill(CGRect(x: face.minX, y: face.minY, width: face.width, height: 4))
@@ -107,13 +128,10 @@ func drawBase(_ context: CGContext, detailed: Bool) {
     vertical(context, gradient([rgb(0xFFFFFF), rgb(0xFFFFFF, 0)]), CGRect(x: base.minX, y: base.minY, width: base.width, height: 30))
     context.restoreGState()
 
-    // The status light: a flat white lens, raised a little, so it casts a soft shadow under it.
-    let light = CGRect(x: 778, y: 886, width: 40, height: 24)
-    context.saveGState()
-    shadow(context, down: 6, blur: 6, rgb(0x000000, 0.3))
+    // The status light: a flat white lens.
+    let light = CGRect(x: 779, y: 884, width: 38, height: 28)
     context.setFillColor(rgb(0xFDFDFD))
     context.fillEllipse(in: light)
-    context.restoreGState()
     context.setStrokeColor(rgb(0x000000, 0.12))
     context.setLineWidth(1.5)
     context.strokeEllipse(in: light)

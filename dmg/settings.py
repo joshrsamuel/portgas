@@ -7,7 +7,7 @@ symlinks = {"Applications": "/Applications"}
 icon = "build/dmg/DriveIcon.icns"  # the volume icon, drawn by dmg/render-drive-icon.swift
 background = "build/dmg/background.tiff"
 
-window_rect = ((200, 200), (660, 400))
+window_rect = ((200, 200), (660, 432))  # the 400 pt background plus a 32 pt title bar
 default_view = "icon-view"
 show_status_bar = False
 show_tab_view = False

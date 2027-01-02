@@ -33,6 +33,7 @@ public enum Classifier {
         let processName = facts.executablePath.map { ($0 as NSString).lastPathComponent } ?? facts.processName
         // A repo is one project, whichever of its folders a server runs in (a monorepo's apps/web and apps/api).
         let project = gitInfo?.root ?? cwd
+        let subfolder = gitInfo.flatMap { subfolder(cwd, of: $0.root) }
 
         return PortItem(
             port: facts.port,
@@ -45,14 +46,26 @@ public enum Classifier {
             app: app,
             category: category,
             identity: identity(app: app, directory: project, executablePath: facts.executablePath, processName: processName),
-            legacyIdentity: app == nil && project != cwd ? cwd.map { "dir:\($0)" } : nil,
-            defaultName: defaultName(git: gitInfo, app: app, directory: cwd, processName: processName)
+            subfolderIdentity: subfolder.map { "dir:\($0)" },
+            defaultName: defaultName(git: gitInfo, subfolder: subfolder, app: app, directory: cwd, processName: processName)
         )
     }
 
-    /// Git repo folder, else app name, else working folder, else process name.
-    public static func defaultName(git: GitInfo?, app: AppBundle?, directory: String?, processName: String) -> String {
-        if let git { return (git.root as NSString).lastPathComponent }
+    /// `directory` if it's inside `root`, nil if it is the root. Standardized the way `Git.info` standardizes
+    /// the root, which can drop a leading `/private`; otherwise a repo in `/tmp` would look like its own subfolder.
+    static func subfolder(_ directory: String?, of root: String) -> String? {
+        guard let directory, directory != root else { return nil }
+        let path = URL(fileURLWithPath: directory).standardizedFileURL.path
+        return path.hasPrefix(root + "/") ? path : nil
+    }
+
+    /// Git repo folder (and the subfolder, as `shop › web`), else app name, else working folder, else process name.
+    public static func defaultName(git: GitInfo?, subfolder: String? = nil, app: AppBundle?, directory: String?,
+                                   processName: String) -> String {
+        if let git {
+            let repo = (git.root as NSString).lastPathComponent
+            return subfolder.map { "\(repo) › \(($0 as NSString).lastPathComponent)" } ?? repo
+        }
         if let app { return app.name }
         if let directory { return (directory as NSString).lastPathComponent }
         return processName

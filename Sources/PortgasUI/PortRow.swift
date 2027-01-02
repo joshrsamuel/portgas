@@ -105,7 +105,7 @@ struct PortRow: View {
     /// Edits in place: the name itself becomes editable, same font, same spot, no box.
     /// The row's rounded shape (see `RenamingHighlight`) is what says it's being edited.
     private var renameField: some View {
-        TextField(item.defaultName, text: $draft)
+        TextField(model.prefs.defaultName(for: item), text: $draft)
             .textFieldStyle(.plain)
             .focusEffectDisabled()
             .focused($nameFocused)
@@ -356,7 +356,7 @@ private struct IconColorMenu: View {
     var body: some View {
         let automatic = model.prefs.automaticColor(for: item)
         Picker("Icon Color", selection: Binding(
-            get: { model.prefs.iconColors[item.identity] },
+            get: { model.prefs.pickedColor(for: item) },
             set: { model.setIconColor($0, for: item) }
         )) {
             Label { Text("Automatic (\(automatic.label))") } icon: { swatch(automatic) }

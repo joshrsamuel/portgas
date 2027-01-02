@@ -118,6 +118,10 @@ final class AppModel {
         let reason: HiddenReason
         var items: [PortItem]
         var first: PortItem { items[0] }
+        /// Everything but a single hidden port is hidden as a whole project or app.
+        func name(_ prefs: Preferences) -> String {
+            reason == .port ? prefs.displayName(for: first) : prefs.projectName(for: first)
+        }
         var ports: [UInt16] { Array(Set(items.map(\.port))).sorted() }
     }
 
@@ -134,7 +138,7 @@ final class AppModel {
             groups[key]?.items.append(item)
         }
         return order.compactMap { groups[$0] }
-            .sorted { name($0.first).localizedStandardCompare(name($1.first)) == .orderedAscending }
+            .sorted { $0.name(prefs).localizedStandardCompare($1.name(prefs)) == .orderedAscending }
     }
 
     var hiddenCount: Int { items.count - visibleItems.count }
@@ -225,9 +229,8 @@ final class AppModel {
             if membershipChanged && hasLoaded { rowsMovedAt = CACurrentMediaTime() }
             withMotion(membershipChanged && hasLoaded) { items = scanned }
         }
-        // Both only write when something new turns up, so most refreshes don't save anything.
+        // Only writes when something new turns up, so most refreshes don't save anything.
         var updated = prefs
-        updated.migrate(scanned)
         updated.assignColors(to: scanned)
         if updated != prefs { prefs = updated }
         hasLoaded = true
@@ -313,7 +316,7 @@ final class AppModel {
     }
 
     func commitRename(_ item: PortItem, to name: String) {
-        prefs.rename(item, to: name)
+        prefs.rename(item, to: name, sharesFolder: Preferences.sharesFolder(item, among: items))
         renamingID = nil
     }
 
@@ -321,7 +324,8 @@ final class AppModel {
 
     /// `nil` goes back to the automatic colour.
     func setIconColor(_ color: IconColor?, for item: PortItem) {
-        withMotion { prefs.setIconColor(color, for: item) }
+        let sharesFolder = Preferences.sharesFolder(item, among: items)
+        withMotion { prefs.setIconColor(color, for: item, sharesFolder: sharesFolder) }
     }
 
     func hidePort(_ item: PortItem) { withMotion { prefs.hidePort(item) } }

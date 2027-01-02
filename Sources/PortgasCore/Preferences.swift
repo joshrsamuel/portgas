@@ -27,15 +27,15 @@ public enum Visibility: Hashable, Sendable {
 
 /// Everything the user has chosen. Saved between launches.
 public struct Preferences: Codable, Equatable, Sendable {
-    /// Identity → nickname.
+    /// Key (see Keys below) → nickname.
     public var nicknames: [String: String] = [:]
     public var hiddenPorts: Set<UInt16> = []
     public var hiddenIdentities: Set<String> = []
     /// Identities the user chose to show even though they're hidden by default.
     public var shownIdentities: Set<String> = []
-    /// Identity → the icon colour the user picked.
+    /// Key → the icon colour the user picked.
     public var iconColors: [String: IconColor] = [:]
-    /// Identity → the colour it was given automatically, the first time it was on screen.
+    /// Project → the colour it was given automatically, the first time it was on screen.
     /// Kept, so a server's colour never changes because another server started or stopped.
     public var automaticColors: [String: IconColor] = [:]
 
@@ -61,21 +61,31 @@ public struct Preferences: Codable, Equatable, Sendable {
         automaticColors = try colors(.automaticColors)
     }
 
-    // MARK: Migration
+    // MARK: Keys
 
-    /// Older versions keyed a server in a repo's subfolder by that subfolder; now the whole repo is
-    /// one project. Moves those choices to the repo's key. If two subfolders disagree, the first seen wins.
-    public mutating func migrate(_ items: [PortItem]) {
-        for item in items {
-            guard let old = item.legacyIdentity, old != item.identity else { continue }
-            let new = item.identity
-            if let name = nicknames.removeValue(forKey: old), nicknames[new] == nil { nicknames[new] = name }
-            if let color = iconColors.removeValue(forKey: old), iconColors[new] == nil { iconColors[new] = color }
-            if let color = automaticColors.removeValue(forKey: old), automaticColors[new] == nil {
-                automaticColors[new] = color
-            }
-            if hiddenIdentities.remove(old) != nil { hiddenIdentities.insert(new) }
-            if shownIdentities.remove(old) != nil, !hiddenIdentities.contains(new) { shownIdentities.insert(new) }
+    // A name or colour is looked up from the most specific key to the least: this port in this folder,
+    // then the folder, then the whole repo. So a monorepo's servers match until one is changed.
+
+    private static func portKey(_ item: PortItem) -> String { "port:\(item.port) \(item.folderIdentity)" }
+
+    /// Whether another port is being served from the same folder, so the folder alone can't tell them apart.
+    /// An app is one thing, however many ports it has.
+    public static func sharesFolder(_ item: PortItem, among items: [PortItem]) -> Bool {
+        item.app == nil && items.contains {
+            $0.app == nil && $0.port != item.port && $0.folderIdentity == item.folderIdentity
+        }
+    }
+
+    /// Saves a choice for one server, under its port only when the folder is shared (or was when it was last
+    /// saved): a choice under the folder alone follows the server to a new port. `nil` goes back to `fallback`,
+    /// without touching what another server in the folder uses.
+    private static func save<Value>(_ value: Value?, for item: PortItem, sharesFolder: Bool,
+                                    fallback: Value, in choices: inout [String: Value]) {
+        let port = portKey(item)
+        if sharesFolder || choices[port] != nil {
+            choices[port] = value ?? (choices[item.folderIdentity] == nil ? nil : fallback)
+        } else {
+            choices[item.folderIdentity] = value
         }
     }
 
@@ -85,24 +95,32 @@ public struct Preferences: Codable, Equatable, Sendable {
     public static func takesColor(_ item: PortItem) -> Bool { item.app == nil }
 
     public func iconColor(for item: PortItem) -> IconColor {
-        iconColors[item.identity] ?? automaticColor(for: item)
+        pickedColor(for: item) ?? automaticColor(for: item)
     }
 
-    /// What "Automatic" gives this item.
+    /// The colour the user picked for this server, or nil if it has its project's.
+    public func pickedColor(for item: PortItem) -> IconColor? {
+        iconColors[Self.portKey(item)] ?? iconColors[item.folderIdentity]
+    }
+
+    /// What "Automatic" gives this item: a server in a subfolder matches the rest of its repo.
     public func automaticColor(for item: PortItem) -> IconColor {
-        automaticColors[item.identity] ?? .hashed(item.identity)
+        (item.subfolderIdentity == nil ? nil : iconColors[item.identity])
+            ?? automaticColors[item.identity] ?? .hashed(item.identity)
     }
 
     /// `nil` goes back to the automatic colour.
-    public mutating func setIconColor(_ color: IconColor?, for item: PortItem) {
-        iconColors[item.identity] = color
+    public mutating func setIconColor(_ color: IconColor?, for item: PortItem, sharesFolder: Bool = false) {
+        Self.save(color, for: item, sharesFolder: sharesFolder, fallback: automaticColor(for: item), in: &iconColors)
     }
 
-    /// Gives each visible server seen for the first time a colour no other visible server has, while
-    /// there are colours to spare. Servers that already have one keep it.
+    /// Gives each visible project seen for the first time a colour no other visible server has, while
+    /// there are colours to spare. Projects that already have one keep it.
     public mutating func assignColors(to items: [PortItem]) {
         let onScreen = items.filter { Self.takesColor($0) && visibility(for: $0) == .visible }
-        var used = Set(onScreen.compactMap { iconColors[$0.identity] ?? automaticColors[$0.identity] })
+        var used = Set(onScreen.compactMap {
+            pickedColor(for: $0) ?? iconColors[$0.identity] ?? automaticColors[$0.identity]
+        })
         for item in onScreen where iconColors[item.identity] == nil && automaticColors[item.identity] == nil {
             let color = IconColor.automatic(for: item.identity, avoiding: used)
             automaticColors[item.identity] = color
@@ -113,21 +131,31 @@ public struct Preferences: Codable, Equatable, Sendable {
     // MARK: Names
 
     public func displayName(for item: PortItem) -> String {
-        nicknames[item.identity] ?? item.defaultName
+        nicknames[Self.portKey(item)] ?? nicknames[item.folderIdentity] ?? defaultName(for: item)
+    }
+
+    /// The name without a nickname of its own. A renamed repo still names the servers in its subfolders: `Acme › web`.
+    public func defaultName(for item: PortItem) -> String {
+        guard let subfolder = item.subfolderName, let project = nicknames[item.identity] else { return item.defaultName }
+        return "\(project) › \(subfolder)"
+    }
+
+    /// The whole repo's name, whichever of its folders the server runs in.
+    public func projectName(for item: PortItem) -> String {
+        guard item.subfolderIdentity != nil, let git = item.git else { return displayName(for: item) }
+        return nicknames[item.identity] ?? (git.root as NSString).lastPathComponent
     }
 
     public func hasNickname(_ item: PortItem) -> Bool {
-        nicknames[item.identity] != nil
+        displayName(for: item) != defaultName(for: item)
     }
 
     /// An empty name restores the default.
-    public mutating func rename(_ item: PortItem, to name: String) {
+    public mutating func rename(_ item: PortItem, to name: String, sharesFolder: Bool = false) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty || trimmed == item.defaultName {
-            nicknames[item.identity] = nil
-        } else {
-            nicknames[item.identity] = trimmed
-        }
+        let fallback = defaultName(for: item)
+        Self.save(trimmed.isEmpty || trimmed == fallback ? nil : trimmed, for: item, sharesFolder: sharesFolder,
+                  fallback: fallback, in: &nicknames)
     }
 
     // MARK: Hiding

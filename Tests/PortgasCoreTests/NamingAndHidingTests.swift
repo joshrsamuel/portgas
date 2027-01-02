@@ -132,7 +132,7 @@ struct ClassifierTests {
     @Test func defaultNamePrefersGitRepoFolder() {
         let item = makeItem(port: 3000, cwd: "/Users/me/code/shop/apps/web",
                             gitRoots: ["/Users/me/code/shop/apps/web": GitInfo(root: "/Users/me/code/shop", branch: "main")])
-        #expect(item.defaultName == "shop")
+        #expect(item.defaultName == "shop › web")
         #expect(item.branch == "main")
     }
 
@@ -356,40 +356,131 @@ func shopItem(port: UInt16, pid: Int32 = 100, folder: String) -> PortItem {
 
 @Suite("projects in a repo")
 struct RepoIdentityTests {
-    @Test func subfoldersOfARepoAreOneProject() {
-        let web = shopItem(port: 3000, folder: "apps/web")
-        let api = shopItem(port: 4000, pid: 7, folder: "apps/api")
+    let web = shopItem(port: 3000, folder: "apps/web")
+    let api = shopItem(port: 4000, pid: 7, folder: "apps/api")
+    let root = makeItem(port: 5000, pid: 8, cwd: "/Users/me/code/shop", gitRoots: shopRepo)
+
+    @Test func subfoldersAreNamedApartInOneProject() {
+        #expect(web.defaultName == "shop › web")
+        #expect(api.defaultName == "shop › api")
+        #expect(root.defaultName == "shop")
         #expect(web.identity == "dir:/Users/me/code/shop")
         #expect(api.identity == web.identity)
-        #expect(web.legacyIdentity == "dir:/Users/me/code/shop/apps/web")
+        #expect(web.subfolderIdentity == "dir:/Users/me/code/shop/apps/web")
+        #expect(root.subfolderIdentity == nil)
+        #expect(Preferences().projectName(for: web) == "shop")
     }
 
-    @Test func aServerAtTheRepoRootKeepsItsKey() {
-        let item = makeItem(port: 3000, cwd: "/Users/me/code/shop", gitRoots: shopRepo)
-        #expect(item.identity == "dir:/Users/me/code/shop")
-        #expect(item.legacyIdentity == nil)
+    /// `Git.info` can drop `/private` from the root while the process reports it in its working folder.
+    @Test func aRepoInPrivateTmpIsNotItsOwnSubfolder() throws {
+        let root = "/private/tmp/portgas-test-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        try FileManager.default.createDirectory(atPath: root + "/.git", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: root + "/apps/web", withIntermediateDirectories: true)
+        func item(_ cwd: String) -> PortItem {
+            Classifier.item(for: ProcessFacts(pid: 1, port: 3000, processName: "node", executablePath: "/bin/node",
+                                              workingDirectory: cwd), home: home)
+        }
+        #expect(item(root).subfolderIdentity == nil)
+        #expect(item(root).defaultName == (root as NSString).lastPathComponent)
+        #expect(item(root + "/apps/web").subfolderName == "web")
     }
 
-    @Test func choicesFromASubfolderMoveToTheRepo() {
+    @Test func renamingOneAppLeavesTheOthers() {
         var prefs = Preferences()
-        prefs.nicknames["dir:/Users/me/code/shop/apps/web"] = "Storefront"
-        prefs.iconColors["dir:/Users/me/code/shop/apps/web"] = .teal
-        prefs.hiddenIdentities.insert("dir:/Users/me/code/shop/apps/api")
-        let web = shopItem(port: 3000, folder: "apps/web")
-        let api = shopItem(port: 4000, pid: 7, folder: "apps/api")
-        prefs.migrate([web, api])
-        #expect(prefs.displayName(for: api) == "Storefront")
-        #expect(prefs.iconColor(for: api) == .teal)
-        #expect(prefs.visibility(for: web) == .hidden(.always))
-        #expect(prefs.nicknames.keys.sorted() == ["dir:/Users/me/code/shop"])
+        prefs.rename(web, to: "Storefront")
+        #expect(prefs.displayName(for: web) == "Storefront")
+        #expect(prefs.displayName(for: api) == "shop › api")
+        // It follows the app to another port.
+        #expect(prefs.displayName(for: shopItem(port: 3001, folder: "apps/web")) == "Storefront")
+        prefs.rename(web, to: "")
+        #expect(prefs.nicknames.isEmpty)
     }
 
-    @Test func aChoiceAlreadyOnTheRepoWins() {
+    /// 1.0 saved every choice under the repo.
+    @Test func choicesSavedUnderTheRepoStillApply() {
         var prefs = Preferences()
-        prefs.nicknames["dir:/Users/me/code/shop"] = "Shop"
-        prefs.nicknames["dir:/Users/me/code/shop/apps/web"] = "Web"
-        prefs.migrate([shopItem(port: 3000, folder: "apps/web")])
-        #expect(prefs.nicknames == ["dir:/Users/me/code/shop": "Shop"])
+        prefs.nicknames[web.identity] = "Acme"
+        prefs.iconColors[web.identity] = .teal
+        #expect(prefs.displayName(for: web) == "Acme › web")
+        #expect(prefs.displayName(for: root) == "Acme")
+        #expect(prefs.projectName(for: web) == "Acme")
+        #expect(!prefs.hasNickname(web))
+        #expect(prefs.iconColor(for: web) == .teal)
+        prefs.hiddenIdentities.insert(web.identity)
+        #expect(prefs.visibility(for: api) == .hidden(.always))
+        // Typing the name it already has doesn't save one.
+        prefs.rename(web, to: "Acme › web")
+        #expect(prefs.nicknames.count == 1)
+    }
+
+    @Test func aRepoSharesAColourUntilOneIsChanged() {
+        var prefs = Preferences()
+        prefs.assignColors(to: [web, api])
+        let shared = prefs.iconColor(for: web)
+        #expect(prefs.iconColor(for: api) == shared)
+        let other: IconColor = shared == .pink ? .teal : .pink
+        prefs.setIconColor(other, for: api)
+        #expect(prefs.iconColor(for: api) == other)
+        #expect(prefs.iconColor(for: web) == shared)
+        #expect(prefs.automaticColor(for: api) == shared)
+        prefs.setIconColor(nil, for: api)
+        #expect(prefs.iconColor(for: api) == shared)
+        #expect(prefs.iconColors.isEmpty)
+    }
+}
+
+@Suite("servers sharing a folder")
+struct SharedFolderTests {
+    // One process on two ports; two processes behave the same.
+    let site = makeItem(port: 3000, cwd: "/Users/me/code/shop", gitRoots: shopRepo)
+    let editor = makeItem(port: 3001, cwd: "/Users/me/code/shop", gitRoots: shopRepo)
+
+    @Test func onlyAnotherPortInTheSameFolderCounts() {
+        let web = shopItem(port: 4000, folder: "apps/web")
+        #expect(Preferences.sharesFolder(site, among: [site, editor]))
+        #expect(!Preferences.sharesFolder(site, among: [site, web]))
+        // IPv4 and IPv6 listeners on one port are one server.
+        #expect(!Preferences.sharesFolder(site, among: [site, makeItem(port: 3000, pid: 9, cwd: "/Users/me/code/shop", gitRoots: shopRepo)]))
+        let docker = [8080, 8081].map { makeItem(port: $0, exe: "/Applications/Docker.app/Contents/MacOS/com.docker.backend") }
+        #expect(!Preferences.sharesFolder(docker[0], among: docker))
+    }
+
+    @Test func eachKeepsItsOwnName() {
+        var prefs = Preferences()
+        prefs.rename(site, to: "Portfolio", sharesFolder: true)
+        #expect(prefs.displayName(for: editor) == "shop")
+        prefs.rename(editor, to: "DialKit", sharesFolder: true)
+        #expect(prefs.displayName(for: site) == "Portfolio")
+        #expect(prefs.displayName(for: editor) == "DialKit")
+        // Changed while the other one is stopped, it's still only this one's.
+        prefs.rename(editor, to: "Editor")
+        #expect(prefs.displayName(for: site) == "Portfolio")
+        prefs.rename(editor, to: "", sharesFolder: true)
+        #expect(prefs.displayName(for: editor) == "shop")
+        #expect(prefs.displayName(for: site) == "Portfolio")
+    }
+
+    @Test func resettingOneLeavesANameGivenToTheFolder() {
+        var prefs = Preferences()
+        prefs.rename(site, to: "Portfolio") // named before the editor started
+        #expect(prefs.displayName(for: editor) == "Portfolio")
+        prefs.rename(editor, to: "", sharesFolder: true)
+        #expect(prefs.displayName(for: editor) == "shop")
+        #expect(!prefs.hasNickname(editor))
+        #expect(prefs.displayName(for: site) == "Portfolio")
+    }
+
+    @Test func eachKeepsItsOwnColour() {
+        var prefs = Preferences()
+        prefs.assignColors(to: [site, editor])
+        let automatic = prefs.iconColor(for: site)
+        let other: IconColor = automatic == .pink ? .teal : .pink
+        prefs.setIconColor(other, for: editor, sharesFolder: true)
+        #expect(prefs.iconColor(for: editor) == other)
+        #expect(prefs.iconColor(for: site) == automatic)
+        prefs.setIconColor(nil, for: editor, sharesFolder: true)
+        #expect(prefs.iconColor(for: editor) == automatic)
     }
 }
 

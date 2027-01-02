@@ -277,7 +277,7 @@ struct HiddenRow: View {
     @Bindable var model: AppModel
     @ViewState private var hovering = false
 
-    private var name: String { model.name(group.first) }
+    private var name: String { group.name(model.prefs) }
 
     var body: some View {
         HStack(spacing: 10) {

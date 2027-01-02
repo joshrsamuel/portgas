@@ -292,6 +292,8 @@ struct HiddenRow: View {
     var body: some View {
         HStack(spacing: 10) {
             ItemIcon(item: group.first, color: model.iconColor(group.first), size: Metrics.smallIconSize, muted: !hovering)
+                // Timed with the Show button, and with a server row's controls.
+                .animation(Motion.easeOut(hovering ? 0.15 : 0.1), value: hovering)
             VStack(alignment: .leading, spacing: 0) {
                 Text(name)
                     .lineLimit(1)
@@ -303,8 +305,7 @@ struct HiddenRow: View {
             }
             Spacer(minLength: 8)
             CapsuleButton(title: "Show") { model.show(group) }
-                .opacity(hovering ? 1 : 0)
-                .allowsHitTesting(hovering)
+                .hoverReveal(hovering)
                 .accessibilityLabel("Show \(name)")
         }
         .padding(.horizontal, Metrics.rowPadding)

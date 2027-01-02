@@ -332,6 +332,7 @@ struct PortActions: View {
             .keyboardShortcut("c")
         Divider()
         Button("Rename…") { model.beginRename(item) }
+            .keyboardShortcut("r")
         if model.prefs.hasNickname(item) {
             Button("Reset Name") { model.commitRename(item, to: "") }
         }

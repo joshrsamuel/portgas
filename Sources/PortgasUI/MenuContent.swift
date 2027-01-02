@@ -29,6 +29,8 @@ struct MenuContent: View {
         .onKeyPress(phases: .down, action: handleKey)
         .onAppear { panelFocused = true }
         .onChange(of: model.panelOpenCount) { panelFocused = true }
+        // The name field takes the keyboard while renaming; take it back so the arrow keys keep working.
+        .onChange(of: model.renamingID) { _, renaming in if renaming == nil { panelFocused = true } }
         // Tooltips are drawn over everything in the panel, and forgotten each time it opens.
         .tipLayer()
         .environment(\.tipEpoch, model.panelOpenCount)
@@ -75,7 +77,7 @@ struct MenuContent: View {
 
     // MARK: Keyboard
 
-    /// ↑↓ move, ↩ opens, ⌘C copies the URL, ⌘⌫ stops, ⌘1 / ⌘, switch tabs, ⌘Q quits. Escape closes.
+    /// ↑↓ move, ↩ opens, ⌘C copies the URL, ⌘R renames, ⌘⌫ stops, ⌘1 / ⌘, switch tabs, ⌘Q quits. Escape closes.
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
         Motion.instantly { respond(to: press) == .handled } ? .handled : .ignored
     }
@@ -110,7 +112,12 @@ struct MenuContent: View {
             model.copyURL(item)
             return .handled
         }
-        if press.key == .delete || press.key == .deleteForward {
+        if press.characters == "r" {
+            model.beginRename(item)
+            return .handled
+        }
+        // The Delete key types U+007F, but `.delete` is U+0008.
+        if press.key == .delete || press.key == .deleteForward || press.key.character == "\u{7F}" {
             model.stop(item)
             return .handled
         }

@@ -14,7 +14,7 @@ A native menu bar app to see every dev server running on your Mac.
 - **Open or copy** `localhost:<port>` in one click.
 - **Give ever server its own name and color:** It keeps both when it restarts on a new port.
 - **Stop** a server along with the `npm`/`pnpm`/`yarn` process above it, so it can't respawn.
-- **Keyboard first:** ↑ ↓, ↩ to open, ⌘C to copy, ⌘⌫ to stop.
+- **Keyboard first:** ↑ ↓, ↩ to open, ⌘C to copy, ⌘R to rename, ⌘⌫ to stop.
 
 ## Download
 

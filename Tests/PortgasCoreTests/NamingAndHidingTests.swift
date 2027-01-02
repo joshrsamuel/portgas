@@ -156,7 +156,7 @@ struct ClassifierTests {
     @Test func defaultNamePrefersGitRepoFolder() {
         let item = makeItem(port: 3000, cwd: "/Users/me/code/shop/apps/web",
                             gitRoots: ["/Users/me/code/shop/apps/web": GitInfo(root: "/Users/me/code/shop", branch: "main")])
-        #expect(item.defaultName == "shop")
+        #expect(item.defaultName == "shop › web")
         #expect(item.branch == "main")
     }
 
@@ -380,40 +380,206 @@ func shopItem(port: UInt16, pid: Int32 = 100, folder: String) -> PortItem {
 
 @Suite("projects in a repo")
 struct RepoIdentityTests {
-    @Test func subfoldersOfARepoAreOneProject() {
-        let web = shopItem(port: 3000, folder: "apps/web")
-        let api = shopItem(port: 4000, pid: 7, folder: "apps/api")
+    let web = shopItem(port: 3000, folder: "apps/web")
+    let api = shopItem(port: 4000, pid: 7, folder: "apps/api")
+    let root = makeItem(port: 5000, pid: 8, cwd: "/Users/me/code/shop", gitRoots: shopRepo)
+
+    @Test func subfoldersAreNamedApartInOneProject() {
+        #expect(web.defaultName == "shop › web")
+        #expect(api.defaultName == "shop › api")
+        #expect(root.defaultName == "shop")
         #expect(web.identity == "dir:/Users/me/code/shop")
         #expect(api.identity == web.identity)
-        #expect(web.legacyIdentity == "dir:/Users/me/code/shop/apps/web")
+        #expect(web.subfolderIdentity == "dir:/Users/me/code/shop/apps/web")
+        #expect(root.subfolderIdentity == nil)
+        #expect(Preferences().projectName(for: web) == "shop")
     }
 
-    @Test func aServerAtTheRepoRootKeepsItsKey() {
-        let item = makeItem(port: 3000, cwd: "/Users/me/code/shop", gitRoots: shopRepo)
-        #expect(item.identity == "dir:/Users/me/code/shop")
-        #expect(item.legacyIdentity == nil)
+    /// `Git.info` can drop `/private` from the root while the process reports it in its working folder.
+    @Test func aRepoInPrivateTmpIsNotItsOwnSubfolder() throws {
+        let root = "/private/tmp/portgas-test-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        try FileManager.default.createDirectory(atPath: root + "/.git", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: root + "/apps/web", withIntermediateDirectories: true)
+        func item(_ cwd: String) -> PortItem {
+            Classifier.item(for: ProcessFacts(pid: 1, port: 3000, processName: "node", executablePath: "/bin/node",
+                                              workingDirectory: cwd), home: home)
+        }
+        #expect(item(root).subfolderIdentity == nil)
+        #expect(item(root).defaultName == (root as NSString).lastPathComponent)
+        #expect(item(root + "/apps/web").subfolderName == "web")
     }
 
-    @Test func choicesFromASubfolderMoveToTheRepo() {
+    @Test func renamingOneAppLeavesTheOthers() {
         var prefs = Preferences()
-        prefs.nicknames["dir:/Users/me/code/shop/apps/web"] = "Storefront"
-        prefs.iconColors["dir:/Users/me/code/shop/apps/web"] = .teal
-        prefs.hiddenIdentities.insert("dir:/Users/me/code/shop/apps/api")
-        let web = shopItem(port: 3000, folder: "apps/web")
-        let api = shopItem(port: 4000, pid: 7, folder: "apps/api")
-        prefs.migrate([web, api])
-        #expect(prefs.displayName(for: api) == "Storefront")
-        #expect(prefs.iconColor(for: api) == .teal)
-        #expect(prefs.visibility(for: web) == .hidden(.always))
-        #expect(prefs.nicknames.keys.sorted() == ["dir:/Users/me/code/shop"])
+        prefs.rename(web, to: "Storefront")
+        #expect(prefs.displayName(for: web) == "Storefront")
+        #expect(prefs.displayName(for: api) == "shop › api")
+        // It follows the app to another port.
+        #expect(prefs.displayName(for: shopItem(port: 3001, folder: "apps/web")) == "Storefront")
+        prefs.rename(web, to: "")
+        #expect(prefs.nicknames.isEmpty)
     }
 
-    @Test func aChoiceAlreadyOnTheRepoWins() {
+    /// 1.0 saved every choice under the repo.
+    @Test func choicesSavedUnderTheRepoStillApply() {
         var prefs = Preferences()
-        prefs.nicknames["dir:/Users/me/code/shop"] = "Shop"
-        prefs.nicknames["dir:/Users/me/code/shop/apps/web"] = "Web"
-        prefs.migrate([shopItem(port: 3000, folder: "apps/web")])
-        #expect(prefs.nicknames == ["dir:/Users/me/code/shop": "Shop"])
+        prefs.nicknames[web.identity] = "Acme"
+        prefs.iconColors[web.identity] = .teal
+        #expect(prefs.displayName(for: web) == "Acme › web")
+        #expect(prefs.displayName(for: root) == "Acme")
+        #expect(prefs.projectName(for: web) == "Acme")
+        #expect(!prefs.hasNickname(web))
+        #expect(prefs.iconColor(for: web) == .teal)
+        prefs.hiddenIdentities.insert(web.identity)
+        #expect(prefs.visibility(for: api) == .hidden(.always))
+        // Typing the name it already has doesn't save one.
+        prefs.rename(web, to: "Acme › web")
+        #expect(prefs.nicknames.count == 1)
+    }
+
+    @Test func aRepoSharesAColourUntilOneIsChanged() {
+        var prefs = Preferences()
+        prefs.assignColors(to: [web, api])
+        let shared = prefs.iconColor(for: web)
+        #expect(prefs.iconColor(for: api) == shared)
+        let other: IconColor = shared == .pink ? .teal : .pink
+        prefs.setIconColor(other, for: api)
+        #expect(prefs.iconColor(for: api) == other)
+        #expect(prefs.iconColor(for: web) == shared)
+        #expect(prefs.automaticColor(for: api) == shared)
+        prefs.setIconColor(nil, for: api)
+        #expect(prefs.iconColor(for: api) == shared)
+        #expect(prefs.iconColors.isEmpty)
+    }
+}
+
+@Suite("servers sharing a folder")
+struct SharedFolderTests {
+    // One process on two ports; two processes behave the same.
+    let site = makeItem(port: 3000, cwd: "/Users/me/code/shop", gitRoots: shopRepo)
+    let editor = makeItem(port: 3001, cwd: "/Users/me/code/shop", gitRoots: shopRepo)
+
+    @Test func onlyAnotherPortInTheSameFolderCounts() {
+        let web = shopItem(port: 4000, folder: "apps/web")
+        #expect(Preferences.sharesFolder(site, among: [site, editor]))
+        #expect(!Preferences.sharesFolder(site, among: [site, web]))
+        // IPv4 and IPv6 listeners on one port are one server.
+        #expect(!Preferences.sharesFolder(site, among: [site, makeItem(port: 3000, pid: 9, cwd: "/Users/me/code/shop", gitRoots: shopRepo)]))
+        let docker = [8080, 8081].map { makeItem(port: $0, exe: "/Applications/Docker.app/Contents/MacOS/com.docker.backend") }
+        #expect(!Preferences.sharesFolder(docker[0], among: docker))
+    }
+
+    @Test func eachKeepsItsOwnName() {
+        var prefs = Preferences()
+        prefs.rename(site, to: "Portfolio", among: [site, editor])
+        #expect(prefs.displayName(for: editor) == "shop")
+        prefs.rename(editor, to: "DialKit", among: [site, editor])
+        #expect(prefs.displayName(for: site) == "Portfolio")
+        #expect(prefs.displayName(for: editor) == "DialKit")
+        // Changed while the other one is stopped, it's still only this one's.
+        prefs.rename(editor, to: "Editor")
+        #expect(prefs.displayName(for: editor) == "Editor")
+        #expect(prefs.displayName(for: site) == "Portfolio")
+        prefs.rename(editor, to: "", among: [site, editor])
+        #expect(prefs.displayName(for: editor) == "shop")
+        #expect(prefs.displayName(for: site) == "Portfolio")
+    }
+
+    @Test func resettingOneLeavesANameGivenToTheFolder() {
+        var prefs = Preferences()
+        prefs.rename(site, to: "Portfolio") // named before the editor started
+        #expect(prefs.displayName(for: editor) == "Portfolio")
+        prefs.rename(editor, to: "", among: [site, editor])
+        #expect(prefs.displayName(for: editor) == "shop")
+        #expect(!prefs.hasNickname(editor))
+        #expect(prefs.displayName(for: site) == "Portfolio")
+    }
+
+    @Test func aHiddenPortKeepsTheNameItHad() {
+        var prefs = Preferences()
+        prefs.rename(site, to: "Storefront")
+        prefs.hidePort(editor)
+        prefs.rename(site, to: "Shop front", among: [site, editor])
+        #expect(prefs.displayName(for: editor) == "Storefront")
+        prefs.rename(site, to: "", among: [site, editor])
+        #expect(prefs.displayName(for: editor) == "Storefront")
+    }
+
+    @Test func aHiddenPortKeepsItsOwnName() {
+        var prefs = Preferences()
+        prefs.rename(editor, to: "Debugger", among: [site, editor])
+        prefs.hidePort(editor)
+        prefs.rename(site, to: "Storefront", among: [site, editor])
+        #expect(prefs.displayName(for: editor) == "Debugger")
+    }
+
+    @Test func aPortResetToTheDefaultCanBeRenamedAlone() {
+        var prefs = Preferences()
+        prefs.rename(site, to: "Portfolio")
+        prefs.rename(editor, to: "", among: [site, editor])
+        prefs.rename(editor, to: "Editor")
+        #expect(prefs.displayName(for: editor) == "Editor")
+    }
+
+    @Test func committingAnUnchangedNameSavesNothing() {
+        var prefs = Preferences()
+        prefs.rename(site, to: "Portfolio")
+        let before = prefs
+        prefs.rename(editor, to: "Portfolio", among: [site, editor])
+        #expect(prefs == before)
+    }
+
+    @Test func aHiddenPortOfAnAppKeepsTheAppsName() {
+        var prefs = Preferences()
+        let docker = [8080, 8081].map { makeItem(port: $0, exe: "/Applications/Docker.app/Contents/MacOS/com.docker.backend") }
+        prefs.hidePort(docker[1])
+        prefs.rename(docker[0], to: "Containers", among: docker)
+        #expect(prefs.displayName(for: docker[1]) == "Containers")
+    }
+
+    @Test func eachKeepsItsOwnColour() {
+        var prefs = Preferences()
+        prefs.assignColors(to: [site, editor])
+        let automatic = prefs.iconColor(for: site)
+        let other: IconColor = automatic == .pink ? .teal : .pink
+        prefs.setIconColor(other, for: editor, among: [site, editor])
+        #expect(prefs.iconColor(for: editor) == other)
+        #expect(prefs.iconColor(for: site) == automatic)
+        prefs.setIconColor(nil, for: editor, among: [site, editor])
+        #expect(prefs.iconColor(for: editor) == automatic)
+    }
+
+    @Test func automaticAndResetFollowTheRepoAfterwards() {
+        var prefs = Preferences()
+        let web = shopItem(port: 4000, folder: "apps/web")
+        let second = shopItem(port: 4001, folder: "apps/web")
+        prefs.rename(web, to: "Front")
+        prefs.setIconColor(.pink, for: web)
+        prefs.rename(second, to: "", among: [web, second])
+        prefs.setIconColor(nil, for: second, among: [web, second])
+        #expect(prefs.pickedColor(for: second) == nil)
+        #expect(!prefs.hasNickname(second))
+        prefs.nicknames[second.identity] = "Acme"
+        #expect(prefs.displayName(for: second) == "Acme › web")
+        #expect(prefs.displayName(for: web) == "Front")
+    }
+
+    @Test func aNameAndColourFollowAServerWhoseOtherPortIsHidden() {
+        var prefs = Preferences()
+        prefs.hidePort(editor)
+        prefs.rename(site, to: "Storefront", among: [site, editor])
+        prefs.setIconColor(.pink, for: site, among: [site, editor])
+        let moved = makeItem(port: 3002, cwd: "/Users/me/code/shop", gitRoots: shopRepo)
+        #expect(prefs.displayName(for: moved) == "Storefront")
+        #expect(prefs.iconColor(for: moved) == .pink)
+        // Unhidden, the other port still has the default.
+        prefs.show(editor)
+        #expect(prefs.displayName(for: editor) == "shop")
+        #expect(prefs.pickedColor(for: editor) == nil)
+        prefs.rename(editor, to: "Debugger", among: [site, editor])
+        #expect(prefs.displayName(for: editor) == "Debugger")
+        #expect(prefs.displayName(for: site) == "Storefront")
     }
 }
 
@@ -476,6 +642,8 @@ struct AutomaticColorTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         var prefs = Preferences()
+        prefs.defaultNameKeys = ["port:3000 dir:/Users/me/code/shop"]
+        prefs.defaultColorKeys = prefs.defaultNameKeys
         prefs.assignColors(to: [makeItem(port: 3000, cwd: "/Users/me/code/shop"),
                                 makeItem(port: 4000, pid: 9, cwd: "/Users/me/code/blog")])
         PreferencesStore(defaults: defaults).save(prefs)

@@ -64,14 +64,17 @@ public struct PortItem: Identifiable, Hashable, Sendable {
     public let git: GitInfo?
     public let app: AppBundle?
     public let category: Category
-    /// Stable key for nicknames, colours and "always hide". Survives port changes.
+    /// Stable key for the project (the whole repo) or app. Survives port changes.
     public let identity: String
-    /// The key older versions used, when it differs: the working folder of a server running in a
-    /// subfolder of its repo. Choices saved under it are moved to `identity` (see `Preferences.migrate`).
-    public let legacyIdentity: String?
+    /// The key of the folder a server runs in, when that's a subfolder of its repo (a monorepo's `apps/web`).
+    public let subfolderIdentity: String?
     public let defaultName: String
 
     public var branch: String? { git?.branch }
+    /// Where the server runs: its subfolder's key, else the project's.
+    public var folderIdentity: String { subfolderIdentity ?? identity }
+    /// `web`, for a server in a repo's `apps/web`.
+    public var subfolderName: String? { subfolderIdentity.map { ($0 as NSString).lastPathComponent } }
     /// Apps and Docker, and ssh, whose tunnel may carry other sessions: Stop asks first and signals only this process.
     public var needsStopConfirmation: Bool { category.needsStopConfirmation || processName == "ssh" }
     public var url: URL { URL(string: "http://localhost:\(port)")! }

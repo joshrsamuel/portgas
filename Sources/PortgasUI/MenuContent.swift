@@ -291,7 +291,7 @@ struct HiddenRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ItemIcon(item: group.first, color: model.iconColor(group.first), size: Metrics.smallIconSize, muted: true)
+            ItemIcon(item: group.first, color: model.iconColor(group.first), size: Metrics.smallIconSize, muted: !hovering)
             VStack(alignment: .leading, spacing: 0) {
                 Text(name)
                     .lineLimit(1)

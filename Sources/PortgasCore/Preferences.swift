@@ -103,7 +103,7 @@ public struct Preferences: Codable, Equatable, Sendable {
             }
         } else {
             choices[item.folderIdentity] = value
-            guard value != nil else { return }
+            guard value != nil, item.app == nil else { return }
             for other in items where other.folderIdentity == item.folderIdentity && other.port != item.port
                 && hiddenPorts.contains(other.port) && choices[Self.portKey(other)] == nil {
                 defaults.insert(Self.portKey(other))

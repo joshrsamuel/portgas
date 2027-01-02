@@ -472,6 +472,14 @@ struct SharedFolderTests {
         #expect(prefs.displayName(for: site) == "Portfolio")
     }
 
+    @Test func aHiddenPortOfAnAppKeepsTheAppsName() {
+        var prefs = Preferences()
+        let docker = [8080, 8081].map { makeItem(port: $0, exe: "/Applications/Docker.app/Contents/MacOS/com.docker.backend") }
+        prefs.hidePort(docker[1])
+        prefs.rename(docker[0], to: "Containers", among: docker)
+        #expect(prefs.displayName(for: docker[1]) == "Containers")
+    }
+
     @Test func eachKeepsItsOwnColour() {
         var prefs = Preferences()
         prefs.assignColors(to: [site, editor])

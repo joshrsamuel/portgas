@@ -200,7 +200,7 @@ struct SettingsPage: View {
                 }
                 Spacer()
                 if model.availableUpdate != nil {
-                    CapsuleButton(title: "Download", prominent: true) { model.downloadUpdate() }
+                    CapsuleButton(title: "Download", prominent: true, tint: .accentColor) { model.downloadUpdate() }
                         .tip("Open the release on GitHub")
                         .transition(.opacity)
                 }

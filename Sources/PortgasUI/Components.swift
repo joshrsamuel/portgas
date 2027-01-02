@@ -182,6 +182,8 @@ struct CapsuleButton: View {
     let title: String
     var destructive = false
     var prominent = false
+    /// The fill of a prominent button. Red suits stopping; the Download button uses the accent colour.
+    var tint: Color = .red
     let action: () -> Void
     @ViewState private var hovering = false
 
@@ -193,7 +195,7 @@ struct CapsuleButton: View {
                 .frame(height: 22)
                 .contentShape(Capsule())
         }
-        .buttonStyle(CapsuleStyle(destructive: destructive, prominent: prominent, hovering: hovering))
+        .buttonStyle(CapsuleStyle(destructive: destructive, prominent: prominent, tint: tint, hovering: hovering))
         .onHover { hovering = $0 }
     }
 }
@@ -201,6 +203,7 @@ struct CapsuleButton: View {
 struct CapsuleStyle: ButtonStyle {
     var destructive = false
     var prominent = false
+    var tint: Color = .red
     var hovering = false
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -222,10 +225,10 @@ struct CapsuleStyle: ButtonStyle {
     }
 
     private func fill(pressed: Bool) -> Color {
-        if prominent { return Color.red.opacity(pressed ? 0.75 : hovering ? 1 : 0.88) }
-        let tint = destructive && hovering ? Color.red : Color.primary
-        if pressed { return tint.opacity(0.2) }
-        return tint.opacity(hovering ? 0.13 : 0.07)
+        if prominent { return tint.opacity(pressed ? 0.75 : hovering ? 1 : 0.88) }
+        let quiet = destructive && hovering ? Color.red : Color.primary
+        if pressed { return quiet.opacity(0.2) }
+        return quiet.opacity(hovering ? 0.13 : 0.07)
     }
 }
 

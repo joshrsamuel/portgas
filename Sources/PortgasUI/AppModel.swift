@@ -410,6 +410,15 @@ final class AppModel {
         if stopStates[key] == .confirm { withMotion { stopStates[key] = nil } }
     }
 
+    /// A click on the panel's background answers "no" to whatever is asking, Stop All or a row's Stop,
+    /// as clicking away from a confirmation does everywhere else.
+    func cancelConfirmations() {
+        if confirmingStopAll { withMotion { confirmingStopAll = false } }
+        if stopStates.values.contains(.confirm) {
+            withMotion { stopStates = stopStates.filter { $0.value != .confirm } }
+        }
+    }
+
     /// Every visible server is already stopping, so Stop All has nothing left to do.
     var isStoppingAll: Bool {
         !visibleItems.isEmpty && visibleItems.allSatisfy { stopState($0) == .stopping }
@@ -424,7 +433,7 @@ final class AppModel {
             withMotion { confirmingStopAll = true }
             Task {
                 try? await Task.sleep(for: .seconds(4))
-                if confirmingStopAll && stopAllRequest == request { withMotion(quick: true) { confirmingStopAll = false } }
+                if confirmingStopAll && stopAllRequest == request { withMotion { confirmingStopAll = false } }
             }
             return
         }
@@ -507,11 +516,10 @@ enum Motion {
 }
 
 /// With Reduce Motion on, or during a keyboard action, changes still happen, just without movement.
-/// `quick` is for the app answering on its own (a confirmation timing out): short, not the full spring.
 @MainActor
-func withMotion(_ animated: Bool = true, quick: Bool = false, _ body: () -> Void) {
+func withMotion(_ animated: Bool = true, _ body: () -> Void) {
     if animated && !Motion.isInstant && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-        withAnimation(quick ? Motion.easeOut(0.15) : .smooth(duration: Motion.duration), body)
+        withAnimation(.smooth(duration: Motion.duration), body)
     } else {
         body()
     }

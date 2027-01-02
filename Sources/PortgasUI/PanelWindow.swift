@@ -8,6 +8,8 @@ final class PanelWindow: NSPanel {
     var onContentResize: (() -> Void)?
     /// A click in the transparent room around the glass: outside the panel, as far as anyone can tell.
     var onClickOutside: (() -> Void)?
+    /// A click on the panel that no control took: its background, a label, the gap between rows.
+    var onClickBackground: (() -> Void)?
     private let measure = ContentHeight()
 
     /// Taller than the panel can ever get (8 rows and 7 hidden ones, then they scroll).
@@ -154,7 +156,7 @@ final class PanelWindow: NSPanel {
     /// size only the bottom edge moves, and the rounded clip hides whatever is below it.
     /// On macOS 26 the glass sits inside `shadowRoom`.
     static func material(around content: NSView) -> NSView {
-        let container = NSView()
+        let container = PanelBackground()
         container.wantsLayer = true
         container.layer?.cornerRadius = Metrics.panelRadius
         container.layer?.cornerCurve = .continuous
@@ -257,7 +259,29 @@ private final class PanelRoot: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        (window as? PanelWindow)?.onClickOutside?()
+        // Only the room around the glass is outside. A click on the glass that nothing took is still on the panel.
+        let point = convert(event.locationInWindow, from: nil)
+        let room = PanelWindow.shadowRoom
+        let glass = NSRect(x: room.left, y: room.bottom, width: bounds.width - room.left - room.right,
+                           height: bounds.height - room.top - room.bottom)
+        if glass.contains(point) {
+            (window as? PanelWindow)?.onClickBackground?()
+        } else {
+            (window as? PanelWindow)?.onClickOutside?()
+        }
+    }
+}
+
+/// Holds the content. A click no control handled rises here through the responder chain and stops,
+/// so it never reaches the room around the glass and closes the panel, the way a click on a menu's
+/// background doesn't close the menu.
+private final class PanelBackground: NSView {
+    override func mouseDown(with event: NSEvent) {
+        (window as? PanelWindow)?.onClickBackground?()
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        (window as? PanelWindow)?.onClickBackground?()
     }
 }
 

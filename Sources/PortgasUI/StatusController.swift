@@ -27,6 +27,7 @@ public final class StatusController: NSObject {
         }
         panel.onEscape = { [weak self] in self?.close() }
         panel.onClickOutside = { [weak self] in self?.close() }
+        panel.onClickBackground = { [weak model] in model?.cancelConfirmations() }
         panel.onContentResize = { [weak self] in self?.fitToContent(animated: !Motion.isInstant) }
         model.dismissPanel = { [weak self] in self?.close() }
         NSWorkspace.shared.notificationCenter.addObserver(

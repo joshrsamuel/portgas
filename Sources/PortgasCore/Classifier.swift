@@ -80,13 +80,14 @@ public enum Classifier {
     /// Command-line tools that merely live in a bundle aren't apps: Python.framework's `Python.app`,
     /// and the toolchain inside `Xcode.app/Contents/Developer`.
     /// A few apps run from a bundle without the extension (`Steam.AppBundle/Steam/Contents/MacOS/steam_osx`),
-    /// so a folder laid out like an app counts as one too.
+    /// so a folder with no extension that's laid out like an app counts as one too. Anything with another
+    /// extension (`.appex`, `.xpc`, a plug-in) is laid out the same way but isn't an app.
     public static func appBundlePath(forExecutable path: String?) -> String? {
         guard let path else { return nil }
         let parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
         for (index, component) in parts.enumerated() {
             if component.hasSuffix(".framework") { return nil }
-            let isLaidOutLikeAnApp = parts.count > index + 3 && parts[index + 1] == "Contents"
+            let isLaidOutLikeAnApp = parts.count > index + 3 && !component.contains(".") && parts[index + 1] == "Contents"
                 && (parts[index + 2] == "MacOS" || parts[index + 2] == "Frameworks")
             guard component.hasSuffix(".app") || isLaidOutLikeAnApp else { continue }
             if parts.count > index + 2, parts[index + 1] == "Contents", parts[index + 2] == "Developer" { return nil }

@@ -69,6 +69,10 @@ struct ClassifierTests {
         #expect(Classifier.appBundlePath(forExecutable: "/Users/me/code/site/Contents/MacOS") == nil)
         #expect(Classifier.appBundlePath(
             forExecutable: "/Library/Frameworks/X.framework/Versions/A/XPCServices/Y.xpc/Contents/MacOS/Y") == nil)
+        #expect(Classifier.appBundlePath(
+            forExecutable: "/System/Library/ExtensionKit/Extensions/Y.appex/Contents/MacOS/Y") == nil)
+        #expect(Classifier.appBundlePath(
+            forExecutable: "/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home/bin/java") == nil)
     }
 
     @Test func aServerAnEditorRunsInAProjectStaysAServer() {

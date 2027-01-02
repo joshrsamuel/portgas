@@ -120,7 +120,8 @@ struct MenuContent: View {
         }
         // The Delete key types U+007F, but `.delete` is U+0008.
         if press.key == .delete || press.key == .deleteForward || press.key.character == "\u{7F}" {
-            model.stop(item)
+            // As for a click on Stop: rows that just moved may have put a different one under the pointer.
+            if !model.rowsJustMoved { model.stop(item) }
             return .handled
         }
         return .ignored

@@ -38,11 +38,15 @@ public struct Preferences: Codable, Equatable, Sendable {
     /// Project → the colour it was given automatically, the first time it was on screen.
     /// Kept, so a server's colour never changes because another server started or stopped.
     public var automaticColors: [String: IconColor] = [:]
+    /// Port keys that keep the default name or colour even though their folder has a chosen one.
+    public var defaultNameKeys: Set<String> = []
+    public var defaultColorKeys: Set<String> = []
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case nicknames, hiddenPorts, hiddenIdentities, shownIdentities, iconColors, automaticColors
+        case defaultNameKeys, defaultColorKeys
     }
 
     /// Every field is optional, so preferences saved by an older version (or a newer one) still load.
@@ -59,12 +63,14 @@ public struct Preferences: Codable, Equatable, Sendable {
         }
         iconColors = try colors(.iconColors)
         automaticColors = try colors(.automaticColors)
+        defaultNameKeys = try container.decodeIfPresent(Set<String>.self, forKey: .defaultNameKeys) ?? []
+        defaultColorKeys = try container.decodeIfPresent(Set<String>.self, forKey: .defaultColorKeys) ?? []
     }
 
     // MARK: Keys
 
-    // A name or colour is looked up from the most specific key to the least: this port in this folder,
-    // then the folder, then the whole repo. So a monorepo's servers match until one is changed.
+    // A name or colour is saved for a folder, or for one port when the folder is shared. A repo's servers
+    // share its colour until one is changed, and a renamed repo prefixes the names of its subfolders.
 
     private static func portKey(_ item: PortItem) -> String { "port:\(item.port) \(item.folderIdentity)" }
 
@@ -76,16 +82,32 @@ public struct Preferences: Codable, Equatable, Sendable {
         }
     }
 
-    /// Saves a choice for one server, under its port only when the folder is shared (or was when it was last
-    /// saved): a choice under the folder alone follows the server to a new port. `nil` goes back to `fallback`,
-    /// without touching what another server in the folder uses.
-    private static func save<Value>(_ value: Value?, for item: PortItem, sharesFolder: Bool,
-                                    fallback: Value, in choices: inout [String: Value]) {
-        let port = portKey(item)
-        if sharesFolder || choices[port] != nil {
-            choices[port] = value ?? (choices[item.folderIdentity] == nil ? nil : fallback)
+    private func choice<Value>(for item: PortItem, in choices: [String: Value], defaults: Set<String>) -> Value? {
+        let port = Self.portKey(item)
+        return defaults.contains(port) ? nil : choices[port] ?? choices[item.folderIdentity]
+    }
+
+    /// Saves a choice for one server, under its port only when another port on screen shares the folder (or one
+    /// did when it was last saved): a choice under the folder alone follows the server to a new port, and hidden
+    /// ports in the folder keep the default. `nil` goes back to the default.
+    private func save<Value>(_ value: Value?, for item: PortItem, among items: [PortItem],
+                             in choices: inout [String: Value], defaults: inout Set<String>) {
+        let port = Self.portKey(item)
+        let onScreen = items.filter { visibility(for: $0) == .visible }
+        if Self.sharesFolder(item, among: onScreen) || choices[port] != nil || defaults.contains(port) {
+            choices[port] = value
+            if value == nil && choices[item.folderIdentity] != nil {
+                defaults.insert(port)
+            } else {
+                defaults.remove(port)
+            }
         } else {
             choices[item.folderIdentity] = value
+            guard value != nil else { return }
+            for other in items where other.folderIdentity == item.folderIdentity && other.port != item.port
+                && hiddenPorts.contains(other.port) && choices[Self.portKey(other)] == nil {
+                defaults.insert(Self.portKey(other))
+            }
         }
     }
 
@@ -100,7 +122,7 @@ public struct Preferences: Codable, Equatable, Sendable {
 
     /// The colour the user picked for this server, or nil if it has its project's.
     public func pickedColor(for item: PortItem) -> IconColor? {
-        iconColors[Self.portKey(item)] ?? iconColors[item.folderIdentity]
+        choice(for: item, in: iconColors, defaults: defaultColorKeys)
     }
 
     /// What "Automatic" gives this item: a server in a subfolder matches the rest of its repo.
@@ -110,8 +132,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     }
 
     /// `nil` goes back to the automatic colour.
-    public mutating func setIconColor(_ color: IconColor?, for item: PortItem, sharesFolder: Bool = false) {
-        Self.save(color, for: item, sharesFolder: sharesFolder, fallback: automaticColor(for: item), in: &iconColors)
+    public mutating func setIconColor(_ color: IconColor?, for item: PortItem, among items: [PortItem] = []) {
+        save(color, for: item, among: items, in: &iconColors, defaults: &defaultColorKeys)
     }
 
     /// Gives each visible project seen for the first time a colour no other visible server has, while
@@ -131,7 +153,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     // MARK: Names
 
     public func displayName(for item: PortItem) -> String {
-        nicknames[Self.portKey(item)] ?? nicknames[item.folderIdentity] ?? defaultName(for: item)
+        choice(for: item, in: nicknames, defaults: defaultNameKeys) ?? defaultName(for: item)
     }
 
     /// The name without a nickname of its own. A renamed repo still names the servers in its subfolders: `Acme › web`.
@@ -151,11 +173,10 @@ public struct Preferences: Codable, Equatable, Sendable {
     }
 
     /// An empty name restores the default.
-    public mutating func rename(_ item: PortItem, to name: String, sharesFolder: Bool = false) {
+    public mutating func rename(_ item: PortItem, to name: String, among items: [PortItem] = []) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fallback = defaultName(for: item)
-        Self.save(trimmed.isEmpty || trimmed == fallback ? nil : trimmed, for: item, sharesFolder: sharesFolder,
-                  fallback: fallback, in: &nicknames)
+        save(trimmed.isEmpty || trimmed == defaultName(for: item) ? nil : trimmed, for: item, among: items,
+             in: &nicknames, defaults: &defaultNameKeys)
     }
 
     // MARK: Hiding

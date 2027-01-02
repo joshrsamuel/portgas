@@ -316,7 +316,7 @@ final class AppModel {
     }
 
     func commitRename(_ item: PortItem, to name: String) {
-        prefs.rename(item, to: name, sharesFolder: Preferences.sharesFolder(item, among: items))
+        prefs.rename(item, to: name, among: items)
         renamingID = nil
     }
 
@@ -324,8 +324,7 @@ final class AppModel {
 
     /// `nil` goes back to the automatic colour.
     func setIconColor(_ color: IconColor?, for item: PortItem) {
-        let sharesFolder = Preferences.sharesFolder(item, among: items)
-        withMotion { prefs.setIconColor(color, for: item, sharesFolder: sharesFolder) }
+        withMotion { prefs.setIconColor(color, for: item, among: items) }
     }
 
     func hidePort(_ item: PortItem) { withMotion { prefs.hidePort(item) } }

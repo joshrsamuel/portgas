@@ -448,15 +448,16 @@ struct SharedFolderTests {
 
     @Test func eachKeepsItsOwnName() {
         var prefs = Preferences()
-        prefs.rename(site, to: "Portfolio", sharesFolder: true)
+        prefs.rename(site, to: "Portfolio", among: [site, editor])
         #expect(prefs.displayName(for: editor) == "shop")
-        prefs.rename(editor, to: "DialKit", sharesFolder: true)
+        prefs.rename(editor, to: "DialKit", among: [site, editor])
         #expect(prefs.displayName(for: site) == "Portfolio")
         #expect(prefs.displayName(for: editor) == "DialKit")
         // Changed while the other one is stopped, it's still only this one's.
         prefs.rename(editor, to: "Editor")
+        #expect(prefs.displayName(for: editor) == "Editor")
         #expect(prefs.displayName(for: site) == "Portfolio")
-        prefs.rename(editor, to: "", sharesFolder: true)
+        prefs.rename(editor, to: "", among: [site, editor])
         #expect(prefs.displayName(for: editor) == "shop")
         #expect(prefs.displayName(for: site) == "Portfolio")
     }
@@ -465,7 +466,7 @@ struct SharedFolderTests {
         var prefs = Preferences()
         prefs.rename(site, to: "Portfolio") // named before the editor started
         #expect(prefs.displayName(for: editor) == "Portfolio")
-        prefs.rename(editor, to: "", sharesFolder: true)
+        prefs.rename(editor, to: "", among: [site, editor])
         #expect(prefs.displayName(for: editor) == "shop")
         #expect(!prefs.hasNickname(editor))
         #expect(prefs.displayName(for: site) == "Portfolio")
@@ -476,11 +477,43 @@ struct SharedFolderTests {
         prefs.assignColors(to: [site, editor])
         let automatic = prefs.iconColor(for: site)
         let other: IconColor = automatic == .pink ? .teal : .pink
-        prefs.setIconColor(other, for: editor, sharesFolder: true)
+        prefs.setIconColor(other, for: editor, among: [site, editor])
         #expect(prefs.iconColor(for: editor) == other)
         #expect(prefs.iconColor(for: site) == automatic)
-        prefs.setIconColor(nil, for: editor, sharesFolder: true)
+        prefs.setIconColor(nil, for: editor, among: [site, editor])
         #expect(prefs.iconColor(for: editor) == automatic)
+    }
+
+    @Test func automaticAndResetFollowTheRepoAfterwards() {
+        var prefs = Preferences()
+        let web = shopItem(port: 4000, folder: "apps/web")
+        let second = shopItem(port: 4001, folder: "apps/web")
+        prefs.rename(web, to: "Front")
+        prefs.setIconColor(.pink, for: web)
+        prefs.rename(second, to: "", among: [web, second])
+        prefs.setIconColor(nil, for: second, among: [web, second])
+        #expect(prefs.pickedColor(for: second) == nil)
+        #expect(!prefs.hasNickname(second))
+        prefs.nicknames[second.identity] = "Acme"
+        #expect(prefs.displayName(for: second) == "Acme › web")
+        #expect(prefs.displayName(for: web) == "Front")
+    }
+
+    @Test func aNameAndColourFollowAServerWhoseOtherPortIsHidden() {
+        var prefs = Preferences()
+        prefs.hidePort(editor)
+        prefs.rename(site, to: "Storefront", among: [site, editor])
+        prefs.setIconColor(.pink, for: site, among: [site, editor])
+        let moved = makeItem(port: 3002, cwd: "/Users/me/code/shop", gitRoots: shopRepo)
+        #expect(prefs.displayName(for: moved) == "Storefront")
+        #expect(prefs.iconColor(for: moved) == .pink)
+        // Unhidden, the other port still has the default.
+        prefs.show(editor)
+        #expect(prefs.displayName(for: editor) == "shop")
+        #expect(prefs.pickedColor(for: editor) == nil)
+        prefs.rename(editor, to: "Debugger", among: [site, editor])
+        #expect(prefs.displayName(for: editor) == "Debugger")
+        #expect(prefs.displayName(for: site) == "Storefront")
     }
 }
 
@@ -543,6 +576,8 @@ struct AutomaticColorTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         var prefs = Preferences()
+        prefs.defaultNameKeys = ["port:3000 dir:/Users/me/code/shop"]
+        prefs.defaultColorKeys = prefs.defaultNameKeys
         prefs.assignColors(to: [makeItem(port: 3000, cwd: "/Users/me/code/shop"),
                                 makeItem(port: 4000, pid: 9, cwd: "/Users/me/code/blog")])
         PreferencesStore(defaults: defaults).save(prefs)

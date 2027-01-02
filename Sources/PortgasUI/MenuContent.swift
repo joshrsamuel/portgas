@@ -77,7 +77,7 @@ struct MenuContent: View {
 
     // MARK: Keyboard
 
-    /// ↑↓ move, ↩ opens, ⌘C copies the URL, ⌘R renames, ⌘⌫ stops, ⌘1 / ⌘, switch tabs, ⌘Q quits. Escape closes.
+    /// ↑↓ move, ↩ opens, ⌘C copies the URL, ⌘R renames, ⌘H hides the port, ⌘⌫ stops, ⌘1 / ⌘, switch tabs, ⌘Q quits. Escape closes.
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
         Motion.instantly { respond(to: press) == .handled } ? .handled : .ignored
     }
@@ -116,6 +116,10 @@ struct MenuContent: View {
         }
         if press.characters == "r" {
             model.beginRename(item)
+            return .handled
+        }
+        if press.characters == "h" {
+            model.hidePort(item)
             return .handled
         }
         // The Delete key types U+007F, but `.delete` is U+0008.
@@ -291,7 +295,9 @@ struct HiddenRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ItemIcon(item: group.first, color: model.iconColor(group.first), size: Metrics.smallIconSize, muted: true)
+            ItemIcon(item: group.first, color: model.iconColor(group.first), size: Metrics.smallIconSize, muted: !hovering)
+                // Timed with the Show button, and with a server row's controls.
+                .animation(Motion.easeOut(hovering ? 0.15 : 0.1), value: hovering)
             VStack(alignment: .leading, spacing: 0) {
                 Text(name)
                     .lineLimit(1)
@@ -303,8 +309,7 @@ struct HiddenRow: View {
             }
             Spacer(minLength: 8)
             CapsuleButton(title: "Show") { model.show(group) }
-                .opacity(hovering ? 1 : 0)
-                .allowsHitTesting(hovering)
+                .hoverReveal(hovering)
                 .accessibilityLabel("Show \(name)")
         }
         .padding(.horizontal, Metrics.rowPadding)

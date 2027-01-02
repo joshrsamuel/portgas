@@ -44,11 +44,14 @@ struct UpdateCheckTests {
         #expect(UpdateCheck.newer(than: "1.0.0", in: Data("not json".utf8)) == nil)
     }
 
-    @Test func checksAtMostOnceADay() {
+    @Test func waitsSixHoursBetweenChecksAndOneAfterAFailure() {
         let now = Date()
+        func ago(_ hours: Double) -> Date { now.addingTimeInterval(-hours * 3600) }
         #expect(UpdateCheck.isDue(lastChecked: nil, now: now))
-        #expect(!UpdateCheck.isDue(lastChecked: now.addingTimeInterval(-3600), now: now))
-        #expect(UpdateCheck.isDue(lastChecked: now.addingTimeInterval(-25 * 3600), now: now))
+        #expect(!UpdateCheck.isDue(lastChecked: ago(5), now: now))
+        #expect(UpdateCheck.isDue(lastChecked: ago(6), now: now))
+        #expect(!UpdateCheck.isDue(lastChecked: ago(0.5), failed: true, now: now))
+        #expect(UpdateCheck.isDue(lastChecked: ago(1), failed: true, now: now))
         // The clock was set back: check rather than wait until the old date comes round again.
         #expect(UpdateCheck.isDue(lastChecked: now.addingTimeInterval(3600), now: now))
     }

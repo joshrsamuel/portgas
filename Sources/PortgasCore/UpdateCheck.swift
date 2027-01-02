@@ -16,13 +16,15 @@ public struct Release: Codable, Equatable, Sendable {
 /// the Mac or its servers, only a User-Agent naming the version.
 public enum UpdateCheck {
     public static let latestURL = URL(string: "https://api.github.com/repos/joshrsamuel/portgas/releases/latest")!
-    /// At most one check a day.
-    public static let interval: TimeInterval = 24 * 60 * 60
+    /// The least time between checks.
+    public static let interval: TimeInterval = 6 * 60 * 60
+    /// Sooner after a check that failed, so one made offline doesn't cost the whole interval.
+    public static let retryInterval: TimeInterval = 60 * 60
 
-    public static func isDue(lastChecked: Date?, now: Date = Date()) -> Bool {
+    public static func isDue(lastChecked: Date?, failed: Bool = false, now: Date = Date()) -> Bool {
         guard let lastChecked else { return true }
         // A clock set back counts as due, so a wrong date can't stop checks for good.
-        return now.timeIntervalSince(lastChecked) >= interval || now < lastChecked
+        return now.timeIntervalSince(lastChecked) >= (failed ? retryInterval : interval) || now < lastChecked
     }
 
     /// The latest release, if it's newer than `current`; `nil` when it isn't. Throws when GitHub can't be
@@ -89,6 +91,12 @@ public struct UpdateStore: @unchecked Sendable {
     public var lastChecked: Date? {
         get { defaults.object(forKey: "updates.lastChecked") as? Date }
         nonmutating set { defaults.set(newValue, forKey: "updates.lastChecked") }
+    }
+
+    /// Whether the last check got no answer.
+    public var lastCheckFailed: Bool {
+        get { defaults.bool(forKey: "updates.lastCheckFailed") }
+        nonmutating set { defaults.set(newValue, forKey: "updates.lastCheckFailed") }
     }
 
     /// Remembered, so an update found yesterday still shows after a relaunch.

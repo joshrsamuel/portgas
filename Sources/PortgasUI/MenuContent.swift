@@ -26,9 +26,11 @@ struct MenuContent: View {
         .focusable()
         .focusEffectDisabled()
         .focused($panelFocused)
-        .onKeyPress(phases: .down, action: handleKey)
+        .onKeyPress(phases: [.down, .repeat], action: handleKey)
         .onAppear { panelFocused = true }
         .onChange(of: model.panelOpenCount) { panelFocused = true }
+        // The name field takes the keyboard while renaming; take it back so the arrow keys keep working.
+        .onChange(of: model.renamingID) { _, renaming in if renaming == nil { panelFocused = true } }
         // Tooltips are drawn over everything in the panel, and forgotten each time it opens.
         .tipLayer()
         .environment(\.tipEpoch, model.panelOpenCount)
@@ -75,13 +77,15 @@ struct MenuContent: View {
 
     // MARK: Keyboard
 
-    /// ↑↓ move, ↩ opens, ⌘C copies the URL, ⌘⌫ stops, ⌘1 / ⌘, switch tabs, ⌘Q quits. Escape closes.
+    /// ↑↓ move, ↩ opens, ⌘C copies the URL, ⌘R renames, ⌘⌫ stops, ⌘1 / ⌘, switch tabs, ⌘Q quits. Escape closes.
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
         Motion.instantly { respond(to: press) == .handled } ? .handled : .ignored
     }
 
     private func respond(to press: KeyPress) -> KeyPress.Result {
         guard model.renamingID == nil else { return .ignored }
+        // Only the arrows repeat while held. A held ⌘⌫ must never answer its own "Quit Docker?".
+        if press.phase == .repeat && press.key != .downArrow && press.key != .upArrow { return .handled }
         if press.modifiers.contains(.command) {
             switch press.characters {
             case "q": NSApplication.shared.terminate(nil); return .handled
@@ -110,8 +114,14 @@ struct MenuContent: View {
             model.copyURL(item)
             return .handled
         }
-        if press.key == .delete || press.key == .deleteForward {
-            model.stop(item)
+        if press.characters == "r" {
+            model.beginRename(item)
+            return .handled
+        }
+        // The Delete key types U+007F, but `.delete` is U+0008.
+        if press.key == .delete || press.key == .deleteForward || press.key.character == "\u{7F}" {
+            // As for a click on Stop: rows that just moved may have put a different one under the pointer.
+            if !model.rowsJustMoved { model.stop(item) }
             return .handled
         }
         return .ignored

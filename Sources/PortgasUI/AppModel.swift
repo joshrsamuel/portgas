@@ -308,7 +308,7 @@ final class AppModel {
     }
 
     func beginRename(_ item: PortItem) {
-        highlightedID = nil
+        cancelStop(item)
         renamingID = item.id
     }
 

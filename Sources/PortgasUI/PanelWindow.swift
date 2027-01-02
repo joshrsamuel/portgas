@@ -46,6 +46,11 @@ final class PanelWindow: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    /// A row's menu keeps its shortcuts registered after it has been opened once, so ⌘C would copy that row
+    /// whichever one is highlighted. Declining them here sends every shortcut on to `MenuContent` instead,
+    /// which acts on the highlighted row. An open menu handles its own keys and never asks the window.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool { false }
+
     override func cancelOperation(_ sender: Any?) { onEscape?() }
 
     /// The content's size, laid out first if SwiftUI hasn't yet (the first open must already be the right size).

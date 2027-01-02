@@ -177,7 +177,7 @@ struct SettingsPage: View {
                 model.setLaunchAtLogin(!model.launchAtLogin)
             }
             SettingToggle(title: "Check for Updates",
-                          subtitle: "Asks GitHub once a day for a new version.",
+                          subtitle: "Asks GitHub for a new version a few times a day.",
                           isOn: model.checksForUpdates) {
                 model.setChecksForUpdates(!model.checksForUpdates)
             }

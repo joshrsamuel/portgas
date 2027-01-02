@@ -26,7 +26,7 @@ final class AppModel {
     private(set) var launchAtLogin = LaunchAtLogin.isEnabled
     /// Launch at Login is waiting for the user to allow it in System Settings.
     private(set) var launchNeedsApproval = LaunchAtLogin.needsApproval
-    /// Check GitHub once a day for a newer version.
+    /// Check GitHub every few hours for a newer version.
     private(set) var checksForUpdates: Bool
     /// A newer release than this one, shown in Settings.
     private(set) var availableUpdate: Release?
@@ -372,14 +372,20 @@ final class AppModel {
     /// Runs when the panel opens, so a Mac nobody's looking at never goes online for it.
     private func checkForUpdatesIfDue(force: Bool = false) {
         guard checksForUpdates, updateCheck == nil,
-              force || UpdateCheck.isDue(lastChecked: updates.lastChecked) else { return }
+              force || UpdateCheck.isDue(lastChecked: updates.lastChecked, failed: updates.lastCheckFailed) else { return }
         updates.lastChecked = Date()
+        updates.lastCheckFailed = false
         updateCheck = Task {
             defer { updateCheck = nil }
-            guard let found = try? await UpdateCheck.fetch(current: Self.version),
-                  !Task.isCancelled, checksForUpdates else { return }
-            updates.available = found
-            withMotion { availableUpdate = found }
+            do {
+                let found = try await UpdateCheck.fetch(current: Self.version)
+                guard !Task.isCancelled, checksForUpdates else { return }
+                updates.available = found
+                withMotion { availableUpdate = found }
+            } catch {
+                // A cancelled check didn't fail, and another may already have started.
+                if !Task.isCancelled { updates.lastCheckFailed = true }
+            }
         }
     }
 

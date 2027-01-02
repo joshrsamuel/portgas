@@ -203,6 +203,47 @@ struct HidingTests {
         #expect(prefs.visibility(for: b) == .visible)
     }
 
+    @Test func hideThisPortLeavesAnotherProjectOnThatPortAlone() {
+        var prefs = Preferences()
+        prefs.hidePort(makeItem(port: 4310, cwd: "/Users/me/code/shop"))
+        let restarted = makeItem(port: 4310, pid: 321, cwd: "/Users/me/code/shop")
+        let blog = makeItem(port: 4310, pid: 654, cwd: "/Users/me/code/blog")
+        #expect(prefs.visibility(for: restarted) == .hidden(.port))
+        #expect(prefs.visibility(for: blog) == .visible)
+    }
+
+    @Test func hideThisPortIsPerSubfolderInARepo() {
+        let git = GitInfo(root: "/Users/me/code/acme", branch: "main")
+        let repo = ["/Users/me/code/acme/apps/web": git, "/Users/me/code/acme/apps/api": git]
+        var prefs = Preferences()
+        prefs.hidePort(makeItem(port: 3000, cwd: "/Users/me/code/acme/apps/web", gitRoots: repo))
+        let web = makeItem(port: 3000, pid: 6, cwd: "/Users/me/code/acme/apps/web", gitRoots: repo)
+        let api = makeItem(port: 3000, pid: 7, cwd: "/Users/me/code/acme/apps/api", gitRoots: repo)
+        #expect(web.subfolderName == "web")
+        #expect(prefs.visibility(for: web) == .hidden(.port))
+        #expect(prefs.visibility(for: api) == .visible)
+    }
+
+    @Test func hideThisPortForAnAppFollowsTheApp() {
+        var prefs = Preferences()
+        let spotify = makeItem(port: 57621, exe: "/Applications/Spotify.app/Contents/MacOS/Spotify")
+        prefs.show(spotify)
+        prefs.hidePort(spotify)
+        let relaunched = makeItem(port: 57621, pid: 2, exe: "/Applications/Spotify.app/Contents/MacOS/Spotify")
+        #expect(prefs.visibility(for: relaunched) == .hidden(.port))
+        #expect(prefs.visibility(for: makeItem(port: 57621, pid: 3, cwd: "/Users/me/code/shop")) == .visible)
+    }
+
+    /// Older versions saved only the number, with no project to match, so those hides keep hiding the whole port.
+    @Test func aPortHiddenByAnOlderVersionStillHidesEverythingOnIt() throws {
+        let old = #"{"hiddenPorts":[4310]}"#
+        var prefs = try JSONDecoder().decode(Preferences.self, from: Data(old.utf8))
+        let blog = makeItem(port: 4310, cwd: "/Users/me/code/blog")
+        #expect(prefs.visibility(for: blog) == .hidden(.port))
+        prefs.show(blog)
+        #expect(prefs.visibility(for: makeItem(port: 4310, cwd: "/Users/me/code/shop")) == .visible)
+    }
+
     @Test func alwaysHideSurvivesPortChanges() {
         var prefs = Preferences()
         prefs.alwaysHide(makeItem(port: 3000, cwd: "/Users/me/code/shop"))
@@ -241,7 +282,7 @@ struct HidingTests {
         prefs.hidePort(spotify)
         #expect(prefs.visibility(for: spotify) == .hidden(.port))
         prefs.alwaysHide(spotify)
-        prefs.hiddenPorts.removeAll()
+        prefs.hiddenPortKeys.removeAll()
         #expect(prefs.visibility(for: spotify) == .hidden(.always))
     }
 }

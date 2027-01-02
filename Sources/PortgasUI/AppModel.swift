@@ -112,7 +112,8 @@ final class AppModel {
         items.filter { prefs.visibility(for: $0) == .visible }
     }
 
-    /// One hidden row per app or project (per port for "Hide this port"), so rapportd's three ports are one row.
+    /// One hidden row per app or project (per project and port for "Hide This Port"), so rapportd's three
+    /// ports are one row.
     struct HiddenGroup: Identifiable {
         let id: String
         let reason: HiddenReason
@@ -130,7 +131,9 @@ final class AppModel {
         var order: [String] = []
         for item in items {
             guard case .hidden(let reason) = prefs.visibility(for: item) else { continue }
-            let key = reason == .port ? "port:\(item.port)" : "\(reason):\(item.identity)"
+            // A hide saved before hides knew their project covers every server on the port: one row for them.
+            let key = reason != .port ? "\(reason):\(item.identity)"
+                : prefs.hiddenPortKeys.contains(Preferences.portKey(item)) ? Preferences.portKey(item) : "port:\(item.port)"
             if groups[key] == nil {
                 groups[key] = HiddenGroup(id: key, reason: reason, items: [])
                 order.append(key)

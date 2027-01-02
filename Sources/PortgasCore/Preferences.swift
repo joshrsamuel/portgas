@@ -1,7 +1,7 @@
 import Foundation
 
 public enum HiddenReason: Hashable, Sendable {
-    /// The user hid this port number.
+    /// The user hid this port, for the project or app that was on it.
     case port
     /// The user chose "Always hide" for this app or project.
     case always
@@ -29,6 +29,11 @@ public enum Visibility: Hashable, Sendable {
 public struct Preferences: Codable, Equatable, Sendable {
     /// Key (see Keys below) → nickname.
     public var nicknames: [String: String] = [:]
+    /// Ports hidden with "Hide This Port", each for the project or app that was on it (see `portKey`), so a
+    /// different project that later starts on the same port still shows.
+    public var hiddenPortKeys: Set<String> = []
+    /// Bare port numbers, hidden by older versions that didn't save the project. They still hide anything
+    /// on that port, as they always did, until shown.
     public var hiddenPorts: Set<UInt16> = []
     public var hiddenIdentities: Set<String> = []
     /// Identities the user chose to show even though they're hidden by default.
@@ -45,7 +50,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case nicknames, hiddenPorts, hiddenIdentities, shownIdentities, iconColors, automaticColors
+        case nicknames, hiddenPortKeys, hiddenPorts, hiddenIdentities, shownIdentities, iconColors, automaticColors
         case defaultNameKeys, defaultColorKeys
     }
 
@@ -53,6 +58,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         nicknames = try container.decodeIfPresent([String: String].self, forKey: .nicknames) ?? [:]
+        hiddenPortKeys = try container.decodeIfPresent(Set<String>.self, forKey: .hiddenPortKeys) ?? []
         hiddenPorts = try container.decodeIfPresent(Set<UInt16>.self, forKey: .hiddenPorts) ?? []
         hiddenIdentities = try container.decodeIfPresent(Set<String>.self, forKey: .hiddenIdentities) ?? []
         shownIdentities = try container.decodeIfPresent(Set<String>.self, forKey: .shownIdentities) ?? []
@@ -72,7 +78,9 @@ public struct Preferences: Codable, Equatable, Sendable {
     // A name or colour is saved for a folder, or for one port when the folder is shared. A repo's servers
     // share its colour until one is changed, and a renamed repo prefixes the names of its subfolders.
 
-    private static func portKey(_ item: PortItem) -> String { "port:\(item.port) \(item.folderIdentity)" }
+    /// One port of one project or app. Hidden ports use it too, so hiding :3000 for one project leaves
+    /// another project on :3000 alone.
+    public static func portKey(_ item: PortItem) -> String { "port:\(item.port) \(item.folderIdentity)" }
 
     /// Whether another port is being served from the same folder, so the folder alone can't tell them apart.
     /// An app is one thing, however many ports it has.
@@ -106,7 +114,7 @@ public struct Preferences: Codable, Equatable, Sendable {
             choices[item.folderIdentity] = value
             guard previous != value, item.app == nil else { return }
             for other in items where other.folderIdentity == item.folderIdentity && other.port != item.port
-                && hiddenPorts.contains(other.port) {
+                && isPortHidden(other) {
                 let key = Self.portKey(other)
                 guard choices[key] == nil, !defaults.contains(key) else { continue }
                 if let previous { choices[key] = previous } else { defaults.insert(key) }
@@ -188,7 +196,7 @@ public struct Preferences: Codable, Equatable, Sendable {
 
     /// The user's choices win over the defaults; a hide wins over a show.
     public func visibility(for item: PortItem) -> Visibility {
-        if hiddenPorts.contains(item.port) { return .hidden(.port) }
+        if isPortHidden(item) { return .hidden(.port) }
         if hiddenIdentities.contains(item.identity) { return .hidden(.always) }
         if shownIdentities.contains(item.identity) { return .visible }
         switch item.category {
@@ -198,8 +206,15 @@ public struct Preferences: Codable, Equatable, Sendable {
         }
     }
 
+    /// Hidden with "Hide This Port": this project or app on this port, or any server on it for a hide
+    /// saved before hides knew their project.
+    public func isPortHidden(_ item: PortItem) -> Bool {
+        hiddenPortKeys.contains(Self.portKey(item)) || hiddenPorts.contains(item.port)
+    }
+
+    /// Hides this port for this project or app only.
     public mutating func hidePort(_ item: PortItem) {
-        hiddenPorts.insert(item.port)
+        hiddenPortKeys.insert(Self.portKey(item))
     }
 
     public mutating func alwaysHide(_ item: PortItem) {
@@ -209,6 +224,7 @@ public struct Preferences: Codable, Equatable, Sendable {
 
     /// Undoes whatever hides the item, including the default.
     public mutating func show(_ item: PortItem) {
+        hiddenPortKeys.remove(Self.portKey(item))
         hiddenPorts.remove(item.port)
         hiddenIdentities.remove(item.identity)
         if !item.category.isVisibleByDefault { shownIdentities.insert(item.identity) }

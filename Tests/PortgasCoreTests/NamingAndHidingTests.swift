@@ -51,6 +51,26 @@ struct ClassifierTests {
         #expect(Preferences().visibility(for: raycast) == .hidden(.app))
     }
 
+    @Test func steamIsAnAppWithoutTheAppExtension() {
+        let bundle = "/Users/me/Library/Application Support/Steam/Steam.AppBundle/Steam"
+        let steam = makeItem(port: 27036, name: "steam_osx", exe: "\(bundle)/Contents/MacOS/steam_osx",
+                             cwd: "\(bundle)/Contents/MacOS")
+        #expect(steam.category == .app)
+        #expect(steam.defaultName == "Steam")
+        #expect(steam.needsStopConfirmation)
+        #expect(Preferences().visibility(for: steam) == .hidden(.app))
+        // Its helpers count as Steam, not as apps of their own.
+        #expect(Classifier.appBundlePath(
+            forExecutable: "\(bundle)/Contents/Frameworks/Steam Helper.app/Contents/MacOS/Steam Helper") == bundle)
+    }
+
+    @Test func aProgramBesideAContentsFolderIsNotAnApp() {
+        #expect(Classifier.appBundlePath(forExecutable: "/Users/me/code/site/Contents/server") == nil)
+        #expect(Classifier.appBundlePath(forExecutable: "/Users/me/code/site/Contents/MacOS") == nil)
+        #expect(Classifier.appBundlePath(
+            forExecutable: "/Library/Frameworks/X.framework/Versions/A/XPCServices/Y.xpc/Contents/MacOS/Y") == nil)
+    }
+
     @Test func aServerAnEditorRunsInAProjectStaysAServer() {
         let item = makeItem(port: 3000, cwd: "/Users/me/code/shop",
                             gitRoots: ["/Users/me/code/shop": GitInfo(root: "/Users/me/code/shop", branch: "main")],

@@ -26,7 +26,7 @@ struct MenuContent: View {
         .focusable()
         .focusEffectDisabled()
         .focused($panelFocused)
-        .onKeyPress(phases: .down, action: handleKey)
+        .onKeyPress(phases: [.down, .repeat], action: handleKey)
         .onAppear { panelFocused = true }
         .onChange(of: model.panelOpenCount) { panelFocused = true }
         // The name field takes the keyboard while renaming; take it back so the arrow keys keep working.
@@ -84,6 +84,8 @@ struct MenuContent: View {
 
     private func respond(to press: KeyPress) -> KeyPress.Result {
         guard model.renamingID == nil else { return .ignored }
+        // Only the arrows repeat while held. A held ⌘⌫ must never answer its own "Quit Docker?".
+        if press.phase == .repeat && press.key != .downArrow && press.key != .upArrow { return .handled }
         if press.modifiers.contains(.command) {
             switch press.characters {
             case "q": NSApplication.shared.terminate(nil); return .handled

@@ -472,6 +472,40 @@ struct SharedFolderTests {
         #expect(prefs.displayName(for: site) == "Portfolio")
     }
 
+    @Test func aHiddenPortKeepsTheNameItHad() {
+        var prefs = Preferences()
+        prefs.rename(site, to: "Storefront")
+        prefs.hidePort(editor)
+        prefs.rename(site, to: "Shop front", among: [site, editor])
+        #expect(prefs.displayName(for: editor) == "Storefront")
+        prefs.rename(site, to: "", among: [site, editor])
+        #expect(prefs.displayName(for: editor) == "Storefront")
+    }
+
+    @Test func aHiddenPortKeepsItsOwnName() {
+        var prefs = Preferences()
+        prefs.rename(editor, to: "Debugger", among: [site, editor])
+        prefs.hidePort(editor)
+        prefs.rename(site, to: "Storefront", among: [site, editor])
+        #expect(prefs.displayName(for: editor) == "Debugger")
+    }
+
+    @Test func aPortResetToTheDefaultCanBeRenamedAlone() {
+        var prefs = Preferences()
+        prefs.rename(site, to: "Portfolio")
+        prefs.rename(editor, to: "", among: [site, editor])
+        prefs.rename(editor, to: "Editor")
+        #expect(prefs.displayName(for: editor) == "Editor")
+    }
+
+    @Test func committingAnUnchangedNameSavesNothing() {
+        var prefs = Preferences()
+        prefs.rename(site, to: "Portfolio")
+        let before = prefs
+        prefs.rename(editor, to: "Portfolio", among: [site, editor])
+        #expect(prefs == before)
+    }
+
     @Test func aHiddenPortOfAnAppKeepsTheAppsName() {
         var prefs = Preferences()
         let docker = [8080, 8081].map { makeItem(port: $0, exe: "/Applications/Docker.app/Contents/MacOS/com.docker.backend") }

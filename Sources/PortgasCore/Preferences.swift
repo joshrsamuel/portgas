@@ -89,8 +89,8 @@ public struct Preferences: Codable, Equatable, Sendable {
 
     /// Saves a choice for one server, under its port only when another port on screen shares the folder (or one
     /// did when it was last saved): a choice under the folder alone follows the server to a new port, and hidden
-    /// ports in the folder keep the default. `nil` goes back to the default.
-    private func save<Value>(_ value: Value?, for item: PortItem, among items: [PortItem],
+    /// ports in the folder keep what they showed. `nil` goes back to the default.
+    private func save<Value: Equatable>(_ value: Value?, for item: PortItem, among items: [PortItem],
                              in choices: inout [String: Value], defaults: inout Set<String>) {
         let port = Self.portKey(item)
         let onScreen = items.filter { visibility(for: $0) == .visible }
@@ -102,11 +102,14 @@ public struct Preferences: Codable, Equatable, Sendable {
                 defaults.remove(port)
             }
         } else {
+            let previous = choices[item.folderIdentity]
             choices[item.folderIdentity] = value
-            guard value != nil, item.app == nil else { return }
+            guard previous != value, item.app == nil else { return }
             for other in items where other.folderIdentity == item.folderIdentity && other.port != item.port
-                && hiddenPorts.contains(other.port) && choices[Self.portKey(other)] == nil {
-                defaults.insert(Self.portKey(other))
+                && hiddenPorts.contains(other.port) {
+                let key = Self.portKey(other)
+                guard choices[key] == nil, !defaults.contains(key) else { continue }
+                if let previous { choices[key] = previous } else { defaults.insert(key) }
             }
         }
     }
@@ -175,6 +178,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     /// An empty name restores the default.
     public mutating func rename(_ item: PortItem, to name: String, among items: [PortItem] = []) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The field saves on Return or a click away even when nothing was typed.
+        guard trimmed != displayName(for: item) else { return }
         save(trimmed.isEmpty || trimmed == defaultName(for: item) ? nil : trimmed, for: item, among: items,
              in: &nicknames, defaults: &defaultNameKeys)
     }

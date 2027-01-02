@@ -77,7 +77,7 @@ struct MenuContent: View {
 
     // MARK: Keyboard
 
-    /// ↑↓ move, ↩ opens, ⌘C copies the URL, ⌘R renames, ⌘⌫ stops, ⌘1 / ⌘, switch tabs, ⌘Q quits. Escape closes.
+    /// ↑↓ move, ↩ opens, ⌘C copies the URL, ⌘R renames, ⌘H hides the port, ⌘⌫ stops, ⌘1 / ⌘, switch tabs, ⌘Q quits. Escape closes.
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
         Motion.instantly { respond(to: press) == .handled } ? .handled : .ignored
     }
@@ -116,6 +116,10 @@ struct MenuContent: View {
         }
         if press.characters == "r" {
             model.beginRename(item)
+            return .handled
+        }
+        if press.characters == "h" {
+            model.hidePort(item)
             return .handled
         }
         // The Delete key types U+007F, but `.delete` is U+0008.

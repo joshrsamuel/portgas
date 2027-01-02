@@ -339,6 +339,7 @@ struct PortActions: View {
         if Preferences.takesColor(item) { IconColorMenu(item: item, model: model) }
         Divider()
         Button("Hide This Port") { model.hidePort(item) }
+            .keyboardShortcut("h")
         Button(item.app != nil ? "Always Hide This App" : "Always Hide This Project") { model.alwaysHide(item) }
         Divider()
         Button(item.needsStopConfirmation ? "Stop…" : "Stop") { model.stop(item) }

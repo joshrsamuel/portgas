@@ -5,7 +5,7 @@ A native menu bar app to see every dev server running on your Mac.
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/demo-still-light.webp">
   <source media="(max-width: 600px)" srcset="docs/demo-compact-light.webp">
-  <img src="docs/demo-wide-light.webp" width="880" alt="The Portgas panel open under its menu bar item. A server is renamed Shop and given an orange icon, and keeps both when it restarts on port 3001. Spotify's port is hidden from its row's menu, and the Hidden count goes from 14 to 15. Then Shop is stopped from its row: a spinner replaces its buttons, the row leaves, and the running count drops to 3.">
+  <img src="docs/demo-wide-light.webp" width="880" alt="The Portgas panel open under its menu bar item. The pointer rests on acme › web, a monorepo app named by its folder, and ⌘R renames it Shop in place. Its menu gives it an orange icon, and it keeps its name and colour when it restarts on port 3001. Spotify's port is hidden from its row's menu, which lists ⌘H beside Hide This Port, and the Hidden count goes from 14 to 15. Then ⌘⌫ on the Shop row stops it: a spinner replaces its buttons, the row leaves, and the running count drops to 3.">
 </picture>
 
 ## Features
